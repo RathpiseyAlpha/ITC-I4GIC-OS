@@ -1,4 +1,4 @@
-/* Exam room and instructor board. The portal's neon terminal look (DESIGN.md, "Exam room"), with less of it:
+/* Exam room and instructor board. The portal's neon terminal look (teaching/notes/DESIGN.md, "Exam room"), with less of it:
    no glow on the terminal, no moving rain. Everything is self-hosted so Safe Exam Browser can block other hosts. */
 
 @font-face { font-family: "Fira Code"; font-weight: 400; font-display: swap; src: url("../vendor/fonts/fira-code-latin-400-normal.woff2") format("woff2"); }

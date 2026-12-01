@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linux Commands Cheatsheet</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;600;700&family=IBM+Plex+Mono:wght@400;600&display=swap">
+<style>
+  :root {
+    --ink: #0d1f3c; --muted: #4a5b7a; --accent: #1f5fd1; --line: #d3dcec; --card: #ffffff; --bg: #f1f4fa;
+    --warn: #8a4b00; --warn-bg: #fff4e0;
+  }
+  @page { size: A4; margin: 9mm 9mm 10mm; }
+  * { box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 8.6pt/1.32 'DM Sans', Arial, sans-serif; }
+  .page { max-width: 210mm; margin: 0 auto; padding: 6mm; }
+  @media print { .page { padding: 0; max-width: none; } body { background: #fff; } }
+  header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2.5px solid var(--ink); padding-bottom: 5px; margin-bottom: 7px; }
+  header h1 { font: 600 17pt/1.1 'DM Sans', Arial, sans-serif; margin: 0; }
+  header h1 span { color: var(--accent); }
+  header p { margin: 0; color: var(--muted); font-size: 8pt; text-align: right; }
+  .cols { column-count: 3; column-gap: 9px; }
+  section { break-inside: avoid; background: var(--card); border: 1px solid var(--line); border-radius: 7px; padding: 6px 7px 5px; margin: 0 0 7px; }
+  h2 { font: 700 9pt/1.2 'DM Sans', Arial, sans-serif; color: var(--accent); margin: 0 0 4px; text-transform: uppercase; letter-spacing: .6px; }
+  table { width: 100%; border-collapse: collapse; }
+  td { vertical-align: top; padding: 2px 0; border-top: 1px solid #edf1f8; }
+  tr:first-child td { border-top: 0; }
+  td:first-child { white-space: nowrap; padding-right: 6px; }
+  code, .c { font: 600 7.9pt/1.3 'IBM Plex Mono', 'Courier New', monospace; color: var(--accent); }
+  td:last-child { color: var(--ink); }
+  .note { color: var(--muted); font-size: 7.8pt; margin: 4px 0 0; }
+  .trap { background: var(--warn-bg); border-left: 3px solid #f6b93b; color: var(--warn); padding: 3px 5px; margin: 4px 0 0; border-radius: 0 4px 4px 0; font-size: 7.8pt; }
+  .trap b { color: var(--warn); }
+  pre { margin: 3px 0 0; font: 400 7.1pt/1.45 'IBM Plex Mono', 'Courier New', monospace; background: #f6f8fc; border: 1px solid var(--line); border-radius: 4px; padding: 4px 5px; white-space: pre; overflow: hidden; color: var(--ink); }
+  footer { margin-top: 2px; color: var(--muted); font-size: 7.6pt; display: flex; justify-content: space-between; }
+</style>
+</head>
+<body>
+<div class="page">
+<header>
+  <h1>Linux commands <span>cheatsheet</span></h1>
+  <p>GICI4OS Operating Systems · ITC · Labs 1–4<br>Syntax you need for the labs and the exam room</p>
+</header>
+
+<div class="cols">
+
+<section>
+  <h2>Where am I</h2>
+  <table>
+    <tr><td><code>pwd</code></td><td>Print the current folder</td></tr>
+    <tr><td><code>ls</code></td><td>List the folder</td></tr>
+    <tr><td><code>ls -l</code> / <code>-a</code> / <code>-la</code></td><td>Long form / hidden files too / both</td></tr>
+    <tr><td><code>ls -lh</code> / <code>-lt</code> / <code>-lS</code></td><td>Sizes in K, M / newest first / largest first</td></tr>
+    <tr><td><code>ls -R</code></td><td>List every folder below</td></tr>
+    <tr><td><code>ls -ld dir</code></td><td>The folder itself, not its contents</td></tr>
+    <tr><td><code>cd dir</code></td><td>Go into a folder</td></tr>
+    <tr><td><code>cd ..</code> / <code>cd ~</code> / <code>cd</code></td><td>Up one / home / home</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>Paths</h2>
+  <table>
+    <tr><td><code>/home/student/a.txt</code></td><td><b>Absolute</b>: starts at <code>/</code>, same from anywhere</td></tr>
+    <tr><td><code>docs/a.txt</code></td><td><b>Relative</b>: starts at the current folder</td></tr>
+    <tr><td><code>.</code> &nbsp; <code>..</code> &nbsp; <code>~</code></td><td>This folder · the parent · your home</td></tr>
+    <tr><td><code>../../x</code></td><td>Up two levels, then into x</td></tr>
+  </table>
+  <p class="trap"><b>No such file or directory</b>: count the <code>..</code> again, check spelling and case, quote names with spaces.</p>
+</section>
+
+<section>
+  <h2>Files and folders</h2>
+  <table>
+    <tr><td><code>mkdir d</code></td><td>Make a folder</td></tr>
+    <tr><td><code>mkdir -p a/b/c</code></td><td>Make the parents too</td></tr>
+    <tr><td><code>touch f</code></td><td>Make an empty file</td></tr>
+    <tr><td><code>cat f</code></td><td>Show a file</td></tr>
+    <tr><td><code>cp src dst</code></td><td>Copy a file</td></tr>
+    <tr><td><code>cp -r dir dst</code></td><td>Copy a folder</td></tr>
+    <tr><td><code>mv old new</code></td><td>Rename</td></tr>
+    <tr><td><code>mv f dir/</code></td><td>Move into a folder</td></tr>
+    <tr><td><code>rm f</code></td><td>Delete a file (no bin!)</td></tr>
+    <tr><td><code>rm -r dir</code></td><td>Delete a folder and all inside</td></tr>
+    <tr><td><code>rmdir dir</code></td><td>Delete an empty folder</td></tr>
+    <tr><td><code>cmp a b</code></td><td>Compare: silent if the same</td></tr>
+    <tr><td><code>nano f</code></td><td>Edit. Save <code>Ctrl+O</code>, quit <code>Ctrl+X</code></td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>Find and help</h2>
+  <table>
+    <tr><td><code>find . -type f</code></td><td>Every file below this folder</td></tr>
+    <tr><td><code>find . -type d</code></td><td>Every folder below</td></tr>
+    <tr><td><code>find . -name '*.txt'</code></td><td>By name (quote the pattern)</td></tr>
+    <tr><td><code>man ls</code></td><td>The manual. Quit with <code>q</code></td></tr>
+    <tr><td><code>which sleep</code></td><td>Where the program file is</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>Names with spaces, and options</h2>
+  <table>
+    <tr><td><code>cat "my notes.txt"</code></td><td>Quote a name with spaces</td></tr>
+    <tr><td><code>cat my\ notes.txt</code></td><td>Or escape the space</td></tr>
+    <tr><td><code>f='q1 report.txt'</code></td><td>Store a name in a variable</td></tr>
+    <tr><td><code>cat "$f"</code></td><td>Use it: always in double quotes</td></tr>
+    <tr><td><code>'$f'</code></td><td>Single quotes: no expansion at all</td></tr>
+    <tr><td><code>rm -- -old.txt</code></td><td><code>--</code> ends the options: a name may start with -</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>Wildcards (the shell expands them)</h2>
+  <table>
+    <tr><td><code>*</code></td><td>Any characters, even none</td></tr>
+    <tr><td><code>?</code></td><td>Exactly one character</td></tr>
+    <tr><td><code>[12]</code> / <code>[a-z]</code></td><td>One character from the set / range</td></tr>
+    <tr><td><code>[!1]</code></td><td>One character that is NOT 1</td></tr>
+  </table>
+<pre># files: memo1.txt memo2.txt
+#        memo12.txt .memo1.txt
+$ ls memo?.txt     → memo1 memo2
+$ ls memo[!1]*.txt → memo2.txt
+$ printf '&lt;%s&gt;\n' memo*
+# shows what the pattern expands to</pre>
+  <p class="trap"><code>*</code> skips hidden files (<code>.name</code>). Quotes stop expansion: <code>'*.txt'</code> stays literal. No match: the pattern is passed on as text.</p>
+</section>
+
+<section>
+  <h2>Links and inodes</h2>
+  <table>
+    <tr><td><code>ls -li</code></td><td>Inode first; link count in column 3</td></tr>
+    <tr><td><code>ln target link</code></td><td><b>Hard link</b>: same inode, count +1</td></tr>
+    <tr><td><code>ln -s target link</code></td><td><b>Symbolic link</b>: stores the path</td></tr>
+    <tr><td><code>readlink link</code></td><td>The path a symbolic link stores</td></tr>
+  </table>
+  <p class="note">Target renamed: the hard link still works; the symbolic link is <b>dangling</b>. A new file with the old name: the symbolic link follows the name.</p>
+<pre># repair: remove, then TARGET first
+$ rm -- notes-soft.txt
+$ ln -s notes-old.txt notes-soft.txt</pre>
+  <p class="trap">A relative target is read from the <b>link's own folder</b>: a link in <code>links/</code> to <code>data/a.txt</code> is <code>ln -s ../data/a.txt links/a</code>.</p>
+</section>
+
+<section>
+  <h2>The system</h2>
+  <table>
+    <tr><td><code>uname -r</code></td><td>Kernel release</td></tr>
+    <tr><td><code>uname -a</code></td><td>All kernel information</td></tr>
+    <tr><td><code>lsb_release -a</code></td><td>Distribution and release</td></tr>
+    <tr><td><code>hostname</code></td><td>Name of this machine</td></tr>
+    <tr><td><code>systemd-detect-virt</code></td><td><code>none</code>, or kvm, vmware, wsl…</td></tr>
+    <tr><td><code>lscpu | grep -i model</code></td><td>The CPU model</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>Processes</h2>
+  <table>
+    <tr><td><code>sleep 60</code></td><td>Runs in the foreground: prompt blocked</td></tr>
+    <tr><td><code>sleep 60 &amp;</code></td><td>Runs in the background: prompt back</td></tr>
+    <tr><td><code>ps</code></td><td>Your processes with PID</td></tr>
+    <tr><td><code>ps -ef</code></td><td>All processes, with parent PID</td></tr>
+    <tr><td><code>ls /proc/PID/task/</code></td><td>One folder per thread</td></tr>
+    <tr><td><code>kill PID</code></td><td>Ask a process to end</td></tr>
+  </table>
+  <p class="note">The program is the file (<code>which sleep</code>); each running copy is a process with its own PID.</p>
+</section>
+
+<section>
+  <h2>Packages (Ubuntu)</h2>
+  <table>
+    <tr><td><code>sudo apt-get update</code></td><td>Refresh the package list</td></tr>
+    <tr><td><code>sudo apt-get install mc</code></td><td>Install</td></tr>
+    <tr><td><code>sudo apt-get remove mc</code></td><td>Uninstall, keep config in /etc</td></tr>
+    <tr><td><code>sudo apt-get purge mc</code></td><td>Uninstall and delete config</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>Streams and redirection</h2>
+  <table>
+    <tr><td>0 · 1 · 2</td><td>stdin · stdout · stderr</td></tr>
+    <tr><td><code>cmd &gt; f</code></td><td>stdout into f, <b>replacing</b> it</td></tr>
+    <tr><td><code>cmd &gt;&gt; f</code></td><td>stdout <b>appended</b> to f</td></tr>
+    <tr><td><code>cmd 2&gt; f</code></td><td>stderr into f</td></tr>
+    <tr><td><code>cmd &gt; out 2&gt; err</code></td><td>Each stream to its own file</td></tr>
+    <tr><td><code>cmd &gt; f 2&gt;&amp;1</code></td><td>Both into f</td></tr>
+    <tr><td><code>cmd &lt; f</code></td><td>stdin from f</td></tr>
+  </table>
+  <p class="trap"><b>Order matters.</b> <code>2&gt;&amp;1 &gt; f</code> leaves errors on the screen. Write <code>&gt; f 2&gt;&amp;1</code>.</p>
+</section>
+
+<section>
+  <h2>Pipes and tee</h2>
+  <table>
+    <tr><td><code>a | b</code></td><td>stdout of a into b (stderr is not piped)</td></tr>
+    <tr><td><code>a | tee f</code></td><td>Screen and file (replace)</td></tr>
+    <tr><td><code>a | tee -a f</code></td><td>Screen and file (append)</td></tr>
+    <tr><td><code>a 2&gt;&amp;1 | tee -a f</code></td><td>Errors too</td></tr>
+    <tr><td><code>{ a; b; } | tee f</code></td><td>Group two commands</td></tr>
+    <tr><td><code>sort f</code></td><td>Sort lines</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>Exit status</h2>
+  <table>
+    <tr><td><code>echo $?</code></td><td>Status of the <b>last</b> command: run it right after</td></tr>
+    <tr><td><code>0</code></td><td>Success (grep: a line matched)</td></tr>
+    <tr><td><code>1</code></td><td>grep: no line matched</td></tr>
+    <tr><td><code>2</code></td><td>grep: an error, e.g. a missing file</td></tr>
+  </table>
+  <p class="note">A pipeline returns the status of its last command.</p>
+</section>
+
+<section>
+  <h2>grep: select lines</h2>
+  <table>
+    <tr><td><code>grep 'ready' f</code></td><td>Lines containing ready</td></tr>
+    <tr><td><code>-i</code></td><td>Ignore upper/lower case</td></tr>
+    <tr><td><code>-n</code></td><td>Show line numbers</td></tr>
+    <tr><td><code>-v</code></td><td>Lines that do NOT match</td></tr>
+    <tr><td><code>-c</code></td><td>Count matching lines</td></tr>
+    <tr><td><code>-o</code></td><td>Only the matched part</td></tr>
+    <tr><td><code>-x</code></td><td>Whole line must match</td></tr>
+    <tr><td><code>-E</code> / <code>-F</code></td><td>Extended regex / plain text</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>Regular expressions</h2>
+  <table>
+    <tr><td><code>^</code> &nbsp; <code>$</code></td><td>Start of line · end of line</td></tr>
+    <tr><td><code>.</code> &nbsp; <code>\.</code></td><td>Any one character · a real dot</td></tr>
+    <tr><td><code>[abc]</code> <code>[^abc]</code></td><td>One of · none of</td></tr>
+    <tr><td><code>[0-9]</code> <code>[[:digit:]]</code></td><td>A digit</td></tr>
+    <tr><td><code>x*</code></td><td>x zero or more times</td></tr>
+    <tr><td><code>x+ x? x{2,3}</code></td><td>With <code>-E</code>: 1+ · 0 or 1 · 2 to 3</td></tr>
+    <tr><td><code>a|b</code> <code>(…)</code></td><td>With <code>-E</code>: a or b · a group</td></tr>
+  </table>
+  <p class="trap"><code>'^ready,'</code> = first field exactly ready. <code>'^ready'</code> also matches <i>ready-late</i>; <code>'ready,'</code> also matches <i>not-ready,</i>. Always single-quote a pattern.</p>
+</section>
+
+<section>
+  <h2>cut, wc, diff</h2>
+  <table>
+    <tr><td><code>cut -d, -f2 f</code></td><td>2nd comma-separated field</td></tr>
+    <tr><td><code>cut -d, -f1,3</code></td><td>Fields 1 and 3</td></tr>
+    <tr><td><code>cut -s -d, -f2</code></td><td>Skip lines without a comma</td></tr>
+    <tr><td><code>cut -c1-3 f</code></td><td>Characters 1 to 3</td></tr>
+    <tr><td><code>wc -l f</code></td><td>Count lines</td></tr>
+    <tr><td><code>wc -w</code> / <code>-c</code></td><td>Count words / bytes</td></tr>
+    <tr><td><code>diff -u a b</code></td><td>Show what differs</td></tr>
+  </table>
+<pre># how many rows, then their 2nd field
+$ grep '^ready,' d.csv | wc -l
+$ grep '^ready,' d.csv | cut -d, -f2</pre>
+  <p class="trap"><code>wc -l</code> counts <b>lines</b> (records). It does not add up the numbers in a column.</p>
+</section>
+
+<section>
+  <h2>git (Lab 1)</h2>
+  <table>
+    <tr><td><code>git clone URL</code></td><td>Copy a repository</td></tr>
+    <tr><td><code>git status</code></td><td>What changed</td></tr>
+    <tr><td><code>git add file</code></td><td>Stage a change</td></tr>
+    <tr><td><code>git commit -m "msg"</code></td><td>Record it</td></tr>
+    <tr><td><code>git push</code> / <code>pull</code></td><td>Send / fetch</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>In the exam room</h2>
+  <p class="note" style="margin:0;color:var(--ink)">Read <code>values.txt</code> first. Work in your exam folder. Save each output in exactly the file named. Check with <code>ls -l</code> and <code>cat</code>. Pasting is off, so type. Stay in fullscreen.</p>
+</section>
+
+</div>
+<footer><span>Heng Rathpisey · Department GIC · 2025–2026</span><span>Tab completes names · ↑ recalls commands · Ctrl+C stops a command</span></footer>
+</div>
+</body>
+</html>
