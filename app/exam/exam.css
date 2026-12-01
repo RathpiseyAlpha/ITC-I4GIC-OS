@@ -227,3 +227,35 @@ details summary { cursor: pointer; color: var(--cyan); display: inline; }
   .head-title { min-width: 0; flex-basis: 0; }
   .head-actions select { flex: 1 1 10em; width: auto; min-width: 0; }
 }
+
+/* topic keyword tag filter & badges (exam board Paper & Results tabs) */
+.tag-filter { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-card); background: var(--terminal-bg); }
+.tag-search { width: min(26em, 100%) !important; flex: 1 1 16em; }
+.tag-chips { flex-wrap: wrap; gap: 6px; }
+.tag-chips .chip { min-height: 28px; padding: 2px 9px; font-size: 12px; }
+.part-block { display: grid; gap: 8px; padding-top: 10px; border-top: 1px dashed var(--border); }
+.part-block:first-child { padding-top: 0; border-top: 0; }
+.sc-item { display: grid; gap: 4px; padding: 6px 8px; border-radius: var(--r-control); background: rgba(255, 255, 255, 0.015); }
+[data-theme="light"] .sc-item { background: rgba(0, 0, 0, 0.02); }
+.sc-story { margin: 0 0 0 26px; color: var(--gray); font-family: var(--font-sans); font-size: 13px; line-height: 1.4; }
+.sc-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-left: 26px; }
+.tbl .sc-tags { margin: 4px 0 0; }
+.tag-pill { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: var(--r-control); border: 1px solid var(--border-strong); background: var(--bg); color: var(--gray); font-family: var(--font-mono); font-size: 11px; cursor: pointer; }
+.tag-pill:hover { border-color: var(--cyan); color: var(--cyan); }
+.tag-pill.active { border-color: var(--cyan); color: var(--cyan); background: var(--wash-cyan); }
+.tag-pill.lvl-easy { border-color: var(--green-dim); color: var(--green-dim); }
+.tag-pill.lvl-medium { border-color: var(--yellow); color: var(--yellow); }
+.tag-pill.lvl-hard { border-color: var(--red); color: var(--red); }
+.tag-pill.lvl-easy.active, .tag-pill.lvl-medium.active, .tag-pill.lvl-hard.active { border-color: var(--cyan); color: var(--cyan); background: var(--wash-cyan); }
+
+/* Mock test: the MOCK TEST badge on every screen and the paper, and the result shown when it ends. */
+.mock-badge { display: inline-block; margin-right: 10px; padding: 1px 8px; border: 1px solid var(--yellow); border-radius: 4px; color: var(--yellow); font-family: var(--font-mono); font-size: 0.7em; font-weight: 700; letter-spacing: 2px; vertical-align: middle; text-shadow: none; box-shadow: 0 0 10px rgba(255, 182, 39, 0.25); }
+.mock-result { font-family: var(--font-sans); font-size: 16px; line-height: 1.6; max-width: 80ch; }
+.mock-result .mock-score { font-family: var(--font-mono); font-size: 20px; color: var(--green); text-shadow: var(--glow-text); margin: 4px 0 8px; }
+.mock-result h2 { font-family: var(--font-mono); font-size: 16px; color: var(--cyan); margin: 20px 0 8px; padding-bottom: 6px; border-bottom: 1px dashed var(--border-strong); display: flex; justify-content: space-between; gap: 8px; }
+.mock-result h2 .m { color: var(--gray); font-weight: 400; font-size: 14px; }
+.mock-result ol { padding-left: 0; list-style: none; margin: 8px 0; }
+.mock-result li { display: grid; grid-template-columns: 4em 1fr auto; gap: 6px; margin: 8px 0; color: var(--white); }
+.mock-result li .tid { font-family: var(--font-mono); font-weight: 600; }
+.mock-result li.st-ok .tid { color: var(--green-dim); } .mock-result li.st-bad .tid { color: var(--red); }
+.mock-result li .tm { font-family: var(--font-mono); color: var(--gray); font-size: 13px; }

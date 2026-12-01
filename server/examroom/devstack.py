@@ -44,6 +44,9 @@ def main():
     p.add_argument("--phase", default="open", choices=("sealed", "open", "closed"))
     p.add_argument("--minutes", type=int, default=60)
     p.add_argument("--no-lock", action="store_true", help="do not lock the exam when a student leaves fullscreen")
+    p.add_argument("--mock", nargs="?", const="mock-2026-12-03.json", metavar="CONFIG",
+                   help="run a mock test config from server/examroom/ (default mock-2026-12-03.json: MOCK TEST label, no "
+                   "written questions, the result shown when it ends; mock-2026-12-03-random.json: 2 random parts a student)")
     a = p.parse_args()
 
     tmp = Path(tempfile.mkdtemp(prefix="examroom-dev-"))
@@ -52,10 +55,14 @@ def main():
     (var / "rec").mkdir(parents=True)
     (etc / "ticket.key").write_text(os.urandom(32).hex())
     folder = "midterm-devstack"
-    (etc / "exam.json").write_text(json.dumps({
+    exam_cfg = {
         "id": "midterm-dev", "kind": "midterm", "title": "Midterm: Labs 1 to 4", "duration_min": a.minutes,
         "parts": ["A", "B", "C", "D"], "folder": folder, "gateway_url": "ws://localhost:%d/term" % a.gw_port,
-        "lock": {"on": [] if a.no_lock else ["fs_exit"]}}))
+        "lock": {"on": [] if a.no_lock else ["fs_exit"]}}
+    if a.mock:
+        mock_cfg = json.loads((HERE / a.mock).read_text(encoding="utf-8"))
+        exam_cfg.update({k: mock_cfg[k] for k in ("title", "mock", "written", "parts", "parts_per_student") if k in mock_cfg})
+    (etc / "exam.json").write_text(json.dumps(exam_cfg))
     pvar = tmp / "practice"
     pvar.mkdir()
     (etc / "practice.json").write_text(json.dumps({"gateway_url": "ws://localhost:%d/term" % a.gw_port}))

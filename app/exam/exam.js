@@ -13,7 +13,7 @@
     // Safe Exam Browser opens this page directly and blocks the portal's other sites, so it keeps a login form here.
     var SEB = /\bSEB\//.test(navigator.userAgent);
     var token = sessionStorage.getItem('authToken') || sessionStorage.getItem(TOKEN_KEY) || '';
-    var state = null, skew = 0, started = false, term = null, fit = null, ws = null;
+    var state = null, skew = 0, started = false, finished = false, term = null, fit = null, ws = null;
     var wsOpen = false, retry = 0, retryTimer = null, stopReconnect = false;
     var queue = [], awayStart = null, awayWhy = '', noticeTimer = null, pollTimer = null, tickTimer = null;
     var largePaste = 200, rained = false;
@@ -34,6 +34,9 @@
     function rich(s) {
         return esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     }
+    // A mock test carries a MOCK TEST badge on every screen, the paper and the status bar.
+    function mockBadge(exam) { return exam && exam.mock ? '<span class="mock-badge">MOCK TEST</span>' : ''; }
+    function titleHtml(exam) { return mockBadge(exam) + esc(exam.title); }
     function fmt(sec) {
         sec = Math.max(0, Math.floor(sec));
         var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
@@ -100,7 +103,8 @@
 
     function rulesList(exam) {
         return '<ul class="rules">' +
-            '<li>' + esc(exam.duration_min) + ' minutes, ' + esc(exam.parts.length) + ' parts, ' + esc(exam.total) + ' marks. Labs 1 to 4.</li>' +
+            (exam.mock ? '<li><b>This is a mock test.</b> It does not count for your grade. Every task is checked automatically, and you see your result here as soon as the time is up.</li>' : '') +
+            '<li>' + esc(exam.duration_min) + ' minutes, ' + esc(exam.parts.length) + ' parts, ' + esc(exam.total) + ' marks. ' + esc(labsText(exam.parts)) + '.</li>' +
             '<li>You work in a shell on the course server, in <code>~/' + esc(exam.folder) + '/</code>. Your files are collected when the time is up.</li>' +
             '<li>No AI and no other websites. Everything you type in the exam terminal is recorded.</li>' +
             '<li>The page notes when you leave it, leave fullscreen, open a side panel (such as an AI assistant), use a second screen, ' +
@@ -111,6 +115,15 @@
             'Changing the network during the exam means leaving fullscreen' +
             ((exam.lock_on || []).indexOf('fs_exit') >= 0 ? ', which locks the exam.' : '.') + '</li>' +
             '<li>If the network drops, wait: the page reconnects by itself, and your shell and files are kept. Do not reload the page.</li></ul>';
+    }
+
+    // "Labs 1 to 4" for the midterm, "Labs 3 and 4" for a mock of parts C and D: from the exam's parts.
+    function labsText(parts) {
+        var n = (parts || []).map(function (p) { return String(p.lab || '').replace(/^Lab\s*/, ''); });
+        if (!n.length) return 'Labs 1 to 4';
+        if (n.length === 1) return 'Lab ' + n[0];
+        if (n.join(',') === '1,2,3,4') return 'Labs 1 to 4';
+        return 'Labs ' + n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1];
     }
 
     function lockRule(on, mode) {
@@ -132,37 +145,37 @@
         var who = s.me.id ? (s.me.id + ' ' + s.me.name) : s.me.user;
         var admin = s.me.admin ? '<p><a class="btn btn-tool" href="exam-board.html' + (q.get('api') ? '?api=' + encodeURIComponent(API) : '') + '">Open the instructor board ▶</a></p>' : '';
         if (!s.me.participant && !s.me.admin) {
-            screen('bash — exam room', '<p class="title">' + esc(s.exam.title) + '</p><p class="err">error: this account (' + esc(s.me.user) +
+            screen('bash — exam room', '<p class="title">' + titleHtml(s.exam) + '</p><p class="err">error: this account (' + esc(s.me.user) +
                 ') is not on the exam roster. Ask the invigilator.</p>' + logoutLink());
             return;
         }
         if (!s.seb_ok) {
-            screen('bash — exam room', '<p class="title">' + esc(s.exam.title) + '</p><p class="err">error: open this exam in Safe Exam Browser, with the configuration the invigilator gave you.</p>' + logoutLink());
+            screen('bash — exam room', '<p class="title">' + titleHtml(s.exam) + '</p><p class="err">error: open this exam in Safe Exam Browser, with the configuration the invigilator gave you.</p>' + logoutLink());
             return;
         }
         if (!s.me.participant) {
-            screen('bash — exam room', '<p class="title">' + esc(s.exam.title) + '</p><p>Signed in as <span class="p-user">' + esc(s.me.user) +
+            screen('bash — exam room', '<p class="title">' + titleHtml(s.exam) + '</p><p>Signed in as <span class="p-user">' + esc(s.me.user) +
                 '</span>, an instructor account. Phase: <b>' + esc(s.phase) + '</b>.</p>' + admin + logoutLink());
             return;
         }
         if (s.phase === 'sealed') {
             screen('bash — exam room', '<p class="prompt"><span class="p-user">' + esc(s.me.user) + '</span>@<span class="p-host">itc-os</span>:<span class="p-path">~</span>$ wait</p>' +
-                '<p class="title">' + esc(s.exam.title) + '</p><p>' + esc(who) + '</p>' + rulesList(s.exam) + screensWarning() +
+                '<p class="title">' + titleHtml(s.exam) + '</p><p>' + esc(who) + '</p>' + rulesList(s.exam) + screensWarning() +
                 '<p class="muted"># the paper opens when the invigilator starts the exam. This page checks every 5 seconds.</p>' + logoutLink());
             schedulePoll(5000);
             return;
         }
-        if (s.phase === 'ended' || s.phase === 'closed') {
+        if (s.phase === 'ended' || s.phase === 'closed' || (finished && s.phase === 'open')) {
             finish();
             return;
         }
         if (s.phase === 'open' && !started && s.paper_error) {   // the draw of this student cannot be read: never start on a guess
-            screen('bash — exam room', '<p class="title">' + esc(s.exam.title) + '</p><p>' + esc(who) + '</p><p class="err">error: ' + esc(s.paper_error) + '</p>' + logoutLink());
+            screen('bash — exam room', '<p class="title">' + titleHtml(s.exam) + '</p><p>' + esc(who) + '</p><p class="err">error: ' + esc(s.paper_error) + '</p>' + logoutLink());
             schedulePoll(15000);
             return;
         }
         if (s.phase === 'open' && !started) {
-            screen('bash — exam room', '<p class="title">' + esc(s.exam.title) + '</p><p>' + esc(who) + '</p>' + rulesList(s.exam) + screensWarning() +
+            screen('bash — exam room', '<p class="title">' + titleHtml(s.exam) + '</p><p>' + esc(who) + '</p>' + rulesList(s.exam) + screensWarning() +
                 '<div class="row"><button class="btn btn-fill" id="go" type="button">Start the exam</button>' +
                 '<span class="muted">The page goes fullscreen.</span></div>' + logoutLink());
             $('go').addEventListener('click', start);
@@ -225,9 +238,34 @@
         clearTimeout(netTimer); clearInterval(netTick); $('net-dialog').classList.add('hidden');
         if (panel || locked) { panel = null; locked = ''; applyCover(); }
         started = false;
+        finished = true;
+        if (state.exam.mock) { screen('bash — exam room', '<p class="title">' + mockBadge(state.exam) + 'Time is up</p>' + mockResult(state.result)); return; }
         screen('bash — exam room', '<p class="title">Time is up</p><p>Your terminal is closed. The files in <code>~/' +
             esc(state.exam.folder) + '/</code> are collected by the instructor; you do not need to do anything else.</p>' +
             '<p class="muted"># you can close this window.</p><p><a class="btn btn-tool" href="index.html#browse">← menu</a></p>');
+    }
+
+    // A mock test's result: the score, then every task right or not. Until the server has it, ask again every 4 seconds;
+    // after the time is up, ask again every 15 seconds until the instructor closes the mock (the final, snapshot result).
+    function mockResult(r) {
+        var menu = '<p><a class="btn btn-tool" href="index.html#browse">← menu</a></p>';
+        if (!r) {
+            schedulePoll(4000);
+            return '<p>Your terminal is closed. Checking your files…</p><p class="muted"># your result appears here in a few seconds.</p>' + menu;
+        }
+        if (!r.final) schedulePoll(15000);
+        var h = '<p class="mock-score">Your result: <b>' + esc(r.points) + ' / ' + esc(r.of) + '</b></p>';
+        r.parts.forEach(function (part) {
+            h += '<h2 class="mock-part"><span>Part ' + esc(part.id) + ', ' + esc(part.title.toLowerCase()) + '</span><span class="m">' +
+                esc(part.lab) + ' · ' + esc(part.points) + ' / ' + esc(part.of) + '</span></h2><ol class="mock-tasks">';
+            part.tasks.forEach(function (t) {
+                h += '<li class="' + (t.ok ? 'st-ok' : 'st-bad') + '"><span class="tid">' + (t.ok ? '✅' : '❌') + ' ' + esc(t.id) + '</span><span>' +
+                    rich(t.text) + '</span><span class="tm">' + (t.ok ? esc(t.marks) : '0') + '/' + esc(t.marks) + '</span></li>';
+            });
+            h += '</ol>';
+        });
+        h += '<p class="muted"># mock test: this does not count for your grade.' + (r.final ? '' : ' The result is final when the instructor closes the mock.') + '</p>';
+        return '<div class="mock-result">' + h + '</div>' + menu;
     }
 
     // ── State polling (also keeps the login session alive) ──
@@ -279,19 +317,20 @@
         var p = state.paper, exam = state.exam;
         if (!p) { $('paper-body').innerHTML = '<p class="muted"># the paper is not available.</p>'; return; }
         $('paper-title').textContent = 'paper — ' + exam.folder;
-        var h = '<h1>' + esc(exam.title) + '</h1>';
+        var h = '<h1>' + titleHtml(exam) + '</h1>';
         h += p.intro.map(function (t) { return '<p class="intro">' + rich(t) + '</p>'; }).join('');
         p.parts.forEach(function (part) {
             h += '<h2><span>Part ' + esc(part.id) + ', ' + esc(part.title.toLowerCase()) + '</span><span class="m">' + esc(part.lab) + ' · ' + esc(part.marks) + ' marks</span></h2><ol>';
             part.tasks.forEach(function (t) {
                 h += '<li><span class="tid">' + esc(t.id) + '</span><span>' + rich(t.text) + '</span><span class="tm">' + esc(t.marks) + '</span></li>';
             });
-            h += '<li><span class="tid">' + esc(part.id) + 'Q</span><span class="q">' + rich(part.question) + ' Write it in <code>answers.md</code>.</span><span class="tm">2</span></li></ol>';
+            if (part.question) h += '<li><span class="tid">' + esc(part.id) + 'Q</span><span class="q">' + rich(part.question) + ' Write it in <code>answers.md</code>.</span><span class="tm">2</span></li>';
+            h += '</ol>';
         });
         h += '<div class="prog" id="prog"></div>';
         $('paper-body').innerHTML = h;
         $('term-title').textContent = state.me.user + '@itc-os: ~/' + exam.folder;
-        $('s-who').textContent = (state.me.id || state.me.user) + ' ' + (state.me.name || '') + ', ' + exam.title;
+        $('s-who').textContent = (exam.mock ? 'MOCK TEST · ' : '') + (state.me.id || state.me.user) + ' ' + (state.me.name || '') + ', ' + exam.title;
     }
 
     function updateExam() {

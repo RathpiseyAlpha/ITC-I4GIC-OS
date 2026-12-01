@@ -41,6 +41,7 @@ import oslab  # noqa: E402
 
 DRAW_VERSION = 1
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,40}$")
+TAG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 READ_LIMIT = 65536
 
 
@@ -125,10 +126,12 @@ class Part:
 
 class Scenario:
     def __init__(self, id, part, title, skills, values, fixture, tasks, check, values_line, solve=None, story="",
-                 minutes=None, nonce=None):
+                 minutes=None, nonce=None, tags=None):
         self.id, self.part, self.title, self.story = id, part, title, story
         self.skills, self.minutes, self.solve = dict(skills), minutes, solve
         self.values, self.fixture, self.tasks, self.check, self.values_line = values, fixture, tasks, check, values_line
+        raw_tags = () if tags is None else ([tags] if isinstance(tags, str) else tags)
+        self.tags = tuple(dict.fromkeys(str(x).strip().lower() for x in raw_tags if str(x).strip()))
         # The picker's nonce. A new scenario leaves it None (its own id, so adding a scenario never changes another one's
         # values). Scenario 1 of each part of the first paper sets "" to give exactly the values that paper always gave.
         self.nonce = id if nonce is None else str(nonce)
@@ -165,6 +168,11 @@ def validate(scenario, part):
         raise ValueError("part is %r, expected %r" % (s.part, part.id))
     if s.skills != dict(part.slots):
         raise ValueError("skills %s do not follow the blueprint %s" % (s.skills, dict(part.slots)))
+    if not isinstance(s.tags, (list, tuple)):
+        raise ValueError("tags must be a list or tuple")
+    for tag in s.tags:
+        if not isinstance(tag, str) or not TAG_RE.match(tag):
+            raise ValueError("bad tag %r" % (tag,))
     for fn in ("values", "fixture", "tasks", "check", "values_line"):
         if not callable(getattr(s, fn)):
             raise ValueError("%s is missing" % fn)

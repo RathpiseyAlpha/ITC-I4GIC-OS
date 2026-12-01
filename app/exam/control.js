@@ -349,6 +349,89 @@
     // Read-only without web control. The pool, mode, seed and pins are exam settings that can change only before the draw;
     // Draw now and Discard are actions of the root helper. Everything shown here also exists as `examctl draw`.
     var pp = null, ppDirty = false;
+    var ppFilter = { q: '', tags: [] };
+    var rsFilter = { q: '', tags: [] };
+
+    function tagRank(t) {
+        if (/^lab\d+$/.test(t)) return '0_' + t;
+        if (/^topic-/.test(t)) return '1_' + t;
+        if (t === 'easy') return '2_0';
+        if (t === 'medium') return '2_1';
+        if (t === 'hard') return '2_2';
+        return '3_' + t;
+    }
+    function sortTags(list) {
+        var seen = {}, out = [];
+        (list || []).forEach(function (t) {
+            if (t && !seen[t]) { seen[t] = true; out.push(t); }
+        });
+        return out.sort(function (a, b) {
+            var ra = tagRank(a), rb = tagRank(b);
+            return ra < rb ? -1 : ra > rb ? 1 : 0;
+        });
+    }
+    function tagLvlClass(t) {
+        return (t === 'easy' || t === 'medium' || t === 'hard') ? ' lvl-' + t : '';
+    }
+    function toggleTag(arr, tag) {
+        var idx = arr.indexOf(tag);
+        if (idx >= 0) arr.splice(idx, 1); else arr.push(tag);
+    }
+    function matchesFilter(tags, haystack, f) {
+        var okTags = f.tags.every(function (t) { return tags.indexOf(t) >= 0; });
+        if (!okTags) return false;
+        var q = (f.q || '').trim().toLowerCase();
+        if (!q) return true;
+        return q.split(/\s+/).every(function (w) { return haystack.indexOf(w) >= 0; });
+    }
+    function renderTagBar(el, allTags, f) {
+        if (!el) return;
+        if (!allTags.length) { el.innerHTML = ''; return; }
+        var allOn = !f.tags.length && !(f.q || '').trim();
+        el.innerHTML = '<button class="chip" type="button" data-tag="" aria-pressed="' + (allOn ? 'true' : 'false') + '">all</button>' +
+            allTags.map(function (t) {
+                var onTag = f.tags.indexOf(t) >= 0;
+                return '<button class="chip' + tagLvlClass(t) + '" type="button" data-tag="' + esc(t) + '" aria-pressed="' + (onTag ? 'true' : 'false') + '">' + esc(t) + '</button>';
+            }).join('');
+    }
+    function renderTagPills(tags, activeTags) {
+        if (!tags || !tags.length) return '';
+        return '<div class="sc-tags">' + sortTags(tags).map(function (t) {
+            var cls = 'tag-pill' + tagLvlClass(t) + (activeTags.indexOf(t) >= 0 ? ' active' : '');
+            return '<button type="button" class="' + cls + '" data-tag="' + esc(t) + '" title="Filter by tag ' + esc(t) + '">#' + esc(t) + '</button>';
+        }).join('') + '</div>';
+    }
+
+    function applyPaperFilter() {
+        if (!pp || !pp.bank || !pp.bank.ok) return;
+        var allTags = sortTags(pp.bank.tags || []);
+        if (!allTags.length) {
+            pp.bank.parts.forEach(function (p) { p.scenarios.forEach(function (sc) { allTags = allTags.concat(sc.tags || []); }); });
+            allTags = sortTags(allTags);
+        }
+        renderTagBar($('pp-tags'), allTags, ppFilter);
+        var active = ppFilter.tags.length > 0 || !!(ppFilter.q || '').trim();
+        $('pp-clear').classList.toggle('hidden', !active);
+        var total = 0, shown = 0;
+        [].slice.call($('pp-pool').querySelectorAll('.part-block')).forEach(function (pb) {
+            var partShown = 0;
+            [].slice.call(pb.querySelectorAll('.sc-item')).forEach(function (item) {
+                total++;
+                var tags = (item.getAttribute('data-tags') || '').split(' ').filter(Boolean);
+                var hay = item.getAttribute('data-hay') || '';
+                var ok = matchesFilter(tags, hay, ppFilter);
+                item.classList.toggle('hidden', !ok);
+                if (ok) { shown++; partShown++; }
+                [].slice.call(item.querySelectorAll('.tag-pill')).forEach(function (btn) {
+                    btn.classList.toggle('active', ppFilter.tags.indexOf(btn.getAttribute('data-tag')) >= 0);
+                });
+            });
+            pb.classList.toggle('hidden', partShown === 0);
+        });
+        var empty = $('pp-empty');
+        if (empty) empty.classList.toggle('hidden', shown > 0);
+        $('pp-match').textContent = active ? ('showing ' + shown + ' of ' + total + ' scenarios') : (total + ' scenarios');
+    }
 
     function loadPaper() {
         return B.api('/api/admin/exam/draw').then(function (d) { pp = d; renderPaper(); })
@@ -361,6 +444,7 @@
         if (!pp || !pp.exam) { $('pp-state').textContent = 'No exam is set up.'; return; }
         var b = pp.bank, ex = pp.exam, dis = on() ? '' : ' disabled';
         $('pp-err').classList.toggle('hidden', b.ok);
+        $('pp-filter').classList.toggle('hidden', !b.ok);
         if (!b.ok) { $('pp-err').textContent = 'The scenario bank is not usable, so the exam cannot be opened: ' + b.error; $('pp-pool').innerHTML = ''; $('pd-rows').innerHTML = ''; return; }
         var locked = ppLocked(), lockedAttr = (locked || !on()) ? ' disabled' : '';
         $('pp-state').innerHTML = ex.drawn
@@ -369,15 +453,25 @@
               (pp.changed ? ' <span class="st-bad">' + pp.changed + ' draw(s) were made with another version of the bank.</span>' : '');
         if (!ppDirty) {
             $('pp-pool').innerHTML = b.parts.map(function (part) {
-                return '<div><b>Part ' + esc(part.id) + '</b> <span class="muted">' + esc(part.title) + ' · slots ' + part.slots.map(function (x) { return esc(x.id) + ' ' + esc(x.skill); }).join(', ') + '</span>' +
+                var slotText = part.slots.map(function (x) { return x.id + ' ' + x.skill; }).join(', ');
+                return '<div class="part-block"><div><b>Part ' + esc(part.id) + '</b> ' +
+                    (part.lab ? '<span class="badge muted">' + esc(part.lab) + '</span> ' : '') +
+                    '<span class="muted">' + esc(part.title) + ' · slots ' + esc(slotText) + '</span></div>' +
                     part.scenarios.map(function (sc) {
-                        return '<label class="check"><input type="checkbox" data-sc="' + esc(sc.id) + '"' + (sc.enabled ? ' checked' : '') + lockedAttr + '> ' + esc(sc.id) + ' — ' + esc(sc.title) +
-                            (sc.minutes ? ' <span class="muted">(' + esc(sc.minutes) + ' min in the pilot)</span>' : '') + '</label>';
+                        var tags = sc.tags || [];
+                        var hay = [part.id, part.lab || '', part.title, slotText, sc.id, sc.title, sc.story || '', tags.join(' ')].join(' ').toLowerCase();
+                        return '<div class="sc-item" data-sc-id="' + esc(sc.id) + '" data-tags="' + esc(tags.join(' ')) + '" data-hay="' + esc(hay) + '">' +
+                            '<label class="check"><input type="checkbox" data-sc="' + esc(sc.id) + '"' + (sc.enabled ? ' checked' : '') + lockedAttr + '> ' +
+                            '<span><b>' + esc(sc.id) + '</b> — ' + esc(sc.title) +
+                            (sc.minutes ? ' <span class="muted">(' + esc(sc.minutes) + ' min in the pilot)</span>' : '') + '</span></label>' +
+                            (sc.story ? '<p class="sc-story">' + esc(sc.story) + '</p>' : '') +
+                            renderTagPills(tags, ppFilter.tags) + '</div>';
                     }).join('') + '</div>';
-            }).join('');
+            }).join('') + '<p class="muted hidden" id="pp-empty"># no scenarios match this filter.</p>';
             $('pp-mode').value = (b.settings && b.settings.mode) || 'balanced';
             $('pp-seed').value = (b.settings && b.settings.seed) || '';
         }
+        applyPaperFilter();
         $('pp-mode').disabled = $('pp-seed').disabled = $('pp-save').disabled = locked || !on();
         $('pp-draw').disabled = locked || !on();
         $('pp-undraw').disabled = !(ex.drawn && ex.never_opened) || !on();
@@ -411,6 +505,31 @@
     }
     $('pn-part').addEventListener('change', fillPinScenarios);
     $('pp-pool').addEventListener('change', function () { ppDirty = true; });
+    $('pp-pool').addEventListener('click', function (e) {
+        var btn = e.target.closest('.tag-pill[data-tag]');
+        if (!btn) return;
+        e.preventDefault();
+        toggleTag(ppFilter.tags, btn.getAttribute('data-tag'));
+        applyPaperFilter();
+    });
+    $('pp-tags').addEventListener('click', function (e) {
+        var btn = e.target.closest('.chip[data-tag]');
+        if (!btn) return;
+        var tag = btn.getAttribute('data-tag');
+        if (!tag) { ppFilter.tags = []; ppFilter.q = ''; $('pp-search').value = ''; }
+        else toggleTag(ppFilter.tags, tag);
+        applyPaperFilter();
+    });
+    $('pp-search').addEventListener('input', function () {
+        ppFilter.q = $('pp-search').value;
+        applyPaperFilter();
+    });
+    $('pp-clear').addEventListener('click', function () {
+        ppFilter.tags = [];
+        ppFilter.q = '';
+        $('pp-search').value = '';
+        applyPaperFilter();
+    });
     $('pp-mode').addEventListener('change', function () { ppDirty = true; });
     $('pp-seed').addEventListener('input', function () { ppDirty = true; });
 
@@ -464,18 +583,35 @@
             .catch(function (err) { $('rs-table').innerHTML = '<p class="st-bad">' + esc(err.message) + '</p>'; });
     }
     function renderScenarios() {
-        if (!rs || rs.error || !rs.stats) { $('rs-table').innerHTML = '<p class="st-bad">' + esc((rs && rs.error) || 'Nothing to show.') + '</p>'; return; }
+        if (!rs || rs.error || !rs.stats) {
+            $('rs-filter').classList.add('hidden');
+            $('rs-table').innerHTML = '<p class="st-bad">' + esc((rs && rs.error) || 'Nothing to show.') + '</p>';
+            return;
+        }
+        var tagMap = rs.scenario_tags || {}, allTags = [];
+        Object.keys(tagMap).forEach(function (sid) { allTags = allTags.concat(tagMap[sid] || []); });
+        allTags = sortTags(allTags);
+        $('rs-filter').classList.toggle('hidden', !allTags.length && !Object.keys(rs.stats).length);
+        renderTagBar($('rs-tags'), allTags, rsFilter);
+        var active = rsFilter.tags.length > 0 || !!(rsFilter.q || '').trim();
+        $('rs-clear').classList.toggle('hidden', !active);
         var html = '<table class="tbl"><thead><tr><th>Part</th><th>Scenario</th><th>Students</th><th>Slots right (of those who drew it)</th></tr></thead><tbody>';
+        var rowCount = 0;
         Object.keys(rs.stats).sort().forEach(function (part) {
             Object.keys(rs.stats[part]).sort().forEach(function (sid) {
+                var tags = tagMap[sid] || [];
+                var hay = [part, sid, (rs.slots[part] || []).join(' '), tags.join(' ')].join(' ').toLowerCase();
+                if (!matchesFilter(tags, hay, rsFilter)) return;
+                rowCount++;
                 var row = rs.stats[part][sid];
-                html += '<tr><td>' + esc(part) + '</td><td>' + esc(sid) + '</td><td>' + row.students + '</td><td>' +
+                html += '<tr><td>' + esc(part) + '</td><td><b>' + esc(sid) + '</b>' + renderTagPills(tags, rsFilter.tags) + '</td><td>' + row.students + '</td><td>' +
                     (rs.slots[part] || []).map(function (slot) {
                         var c = row.slots[slot];
                         return esc(slot) + ' ' + (c ? c.ok + '/' + c.n : '–');
                     }).join(' · ') + '</td></tr>';
             });
         });
+        if (!rowCount) html += '<tr><td colspan="4" class="muted"># no scenarios match this filter.</td></tr>';
         $('rs-table').innerHTML = html + '</tbody></table>' + (rs.problems ? '<p class="st-bad">' + rs.problems + ' student(s) could not be read (draw or folder).</p>' : '');
         var scs = [];
         Object.keys(rs.scenarios).sort().forEach(function (part) { rs.scenarios[part].forEach(function (sid) { scs.push([part, sid]); }); });
@@ -488,6 +624,30 @@
             return '<li><span class="k">' + esc(c.scenario) + ' ' + esc(c.slot) + '</span> ' + esc(c.mode) + ' — ' + esc(c.reason) + ' <span class="muted">(' + esc(c.by) + ', ' + esc(String(c.at).slice(0, 16).replace('T', ' ')) + ')</span></li>';
         }).join('') || '<li class="muted"># no corrections.</li>';
     }
+    $('rs-tags').addEventListener('click', function (e) {
+        var btn = e.target.closest('.chip[data-tag]');
+        if (!btn) return;
+        var tag = btn.getAttribute('data-tag');
+        if (!tag) { rsFilter.tags = []; rsFilter.q = ''; $('rs-search').value = ''; }
+        else toggleTag(rsFilter.tags, tag);
+        renderScenarios();
+    });
+    $('rs-table').addEventListener('click', function (e) {
+        var btn = e.target.closest('.tag-pill[data-tag]');
+        if (!btn) return;
+        toggleTag(rsFilter.tags, btn.getAttribute('data-tag'));
+        renderScenarios();
+    });
+    $('rs-search').addEventListener('input', function () {
+        rsFilter.q = $('rs-search').value;
+        renderScenarios();
+    });
+    $('rs-clear').addEventListener('click', function () {
+        rsFilter.tags = [];
+        rsFilter.q = '';
+        $('rs-search').value = '';
+        renderScenarios();
+    });
     function fillSlots() {
         var o = $('cr-sc').options[$('cr-sc').selectedIndex];
         $('cr-slot').innerHTML = ((o && rs.slots[o.getAttribute('data-part')]) || []).map(function (x) { return '<option>' + esc(x) + '</option>'; }).join('');

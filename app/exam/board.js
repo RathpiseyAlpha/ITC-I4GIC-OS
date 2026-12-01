@@ -89,7 +89,7 @@
         if (!p) return '<span class="muted">unreadable</span>';
         return parts.map(function (id) {
             var x = p[id]; if (!x) return '';
-            var auto = x.of - 1, kind = x.ok === auto ? 'ok' : x.ok > 0 ? 'partial' : (x.present > 0 ? 'bad' : 'none');
+            var auto = x.auto != null ? x.auto : x.of - 1, kind = x.ok === auto ? 'ok' : x.ok > 0 ? 'partial' : (x.present > 0 ? 'bad' : 'none');
             var icon = { ok: '✅', partial: '⚠️', bad: '❌', none: '' }[kind];
             return '<span class="st-' + kind + '" title="' + esc(id + ': ' + x.ok + ' of ' + auto + ' checks right, ' + x.present + ' of ' + x.of + ' files in place') + '">' +
                 (icon ? '<i class="ico" aria-hidden="true">' + icon + '</i>' : '') + esc(id) + '</span>';
@@ -110,8 +110,9 @@
         var b = board;
         if (!b.exam) { $('rows').innerHTML = '<tr><td colspan="11" class="muted"># no exam is set up (examctl config).</td></tr>'; return; }
         fillViewAs(b.rows);
-        $('win-title').textContent = 'bash — exam board ' + b.exam.id;
-        $('cmd').textContent = 'exam board ' + b.exam.id;
+        var mockTag = b.exam.mock ? ' [MOCK TEST]' : '';   // a mock test says so on the board too
+        $('win-title').textContent = 'bash — exam board ' + b.exam.id + mockTag;
+        $('cmd').textContent = 'exam board ' + b.exam.id + mockTag;
         $('head-title').title = $('head-title').textContent;
         $('c-time').textContent = b.left_s == null ? '—' : hms(b.left_s);
         $('c-time').className = 'num ' + (b.left_s != null && b.left_s <= 600 ? 'st-partial' : 'st-ok');

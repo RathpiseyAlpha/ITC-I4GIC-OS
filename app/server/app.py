@@ -2481,6 +2481,53 @@ def _exam_checks(cfg, midterm, username, parts):
         return None
 
 
+def _exam_student_parts(cfg, midterm, user, parts):
+    """The parts this student sits: a mock may give each student k of them (`parts_per_student`); else all of `parts`.
+    An older installed midterm.py without student_parts(): all of them."""
+    fn = getattr(midterm, "student_parts", None)
+    if not fn or not user:
+        return parts
+    mine = fn(user, cfg)
+    return [p for p in parts if p in mine]
+
+
+def _exam_total(cfg, midterm, parts):
+    """Marks of one student's paper: part marks x the number of parts a student sits."""
+    try:
+        k = int(cfg.get("parts_per_student") or 0)
+    except (TypeError, ValueError):
+        k = 0
+    n = min(k, len(parts)) if k > 0 else len(parts)
+    return _exam_part_marks(cfg, midterm) * n
+
+
+def _exam_part_marks(cfg, midterm):
+    """Marks of one part: 10, or 8 when the paper has no written questions (an older installed midterm.py: 10)."""
+    fn = getattr(midterm, "part_marks", None)
+    return fn(cfg) if fn else 10
+
+
+def _mock_result(common, cfg, midterm, username, parts):
+    """A mock test's result for the student, once it has ended: every task right or not, with the points, read from the
+    snapshot taken at close (the live folder before that). None when the folder or the draw cannot be read."""
+    try:
+        folder, _src = _exam_snapshot(common, cfg, username)
+        res = midterm.checks(folder, username, parts)
+        pap = midterm.paper(username, parts, cfg["folder"])
+    except (PermissionError, OSError, midterm.eb.BankError):
+        return None
+    out, points, of = [], 0, 0
+    for part in pap["parts"]:
+        texts = {t["id"]: t["text"] for t in part["tasks"]}
+        tasks = [{"id": i["id"], "ok": bool(i["ok"]), "marks": i["marks"], "text": texts.get(i["id"], "")}
+                 for i in res.get(part["id"], []) if i["ok"] is not None]
+        got = sum(t["marks"] for t in tasks if t["ok"])
+        total = sum(t["marks"] for t in tasks)
+        points, of = points + got, of + total
+        out.append({"id": part["id"], "title": part["title"], "lab": part["lab"], "points": got, "of": total, "tasks": tasks})
+    return {"points": points, "of": of, "parts": out, "final": common.load_state(cfg)["phase"] == "closed"}
+
+
 @app.route("/api/exam/state")
 @auth_required
 def route_exam_state():
@@ -2494,15 +2541,16 @@ def route_exam_state():
     preview = request.args.get("user", "") if is_admin else ""
     target = preview or username
     state = common.load_state(cfg)
-    parts = _exam_parts(cfg, midterm)
+    parts = _exam_student_parts(cfg, midterm, target, _exam_parts(cfg, midterm))
     sid = _USER_TO_SID.get(target)
     participant = bool(sid)
     seb = _exam_seb(cfg, common)
+    pm = _exam_part_marks(cfg, midterm)
     out = {
         "exam": {"id": cfg["id"], "title": cfg["title"], "duration_min": cfg["duration_min"],
-                 "parts": [{"id": p, "title": midterm.PART_TITLES[p][0], "lab": midterm.PART_TITLES[p][1], "marks": 10}
+                 "parts": [{"id": p, "title": midterm.PART_TITLES[p][0], "lab": midterm.PART_TITLES[p][1], "marks": pm}
                            for p in parts],
-                 "total": 10 * len(parts), "rain": bool(cfg.get("rain")),
+                 "total": pm * len(parts), "rain": bool(cfg.get("rain")), "mock": bool(cfg.get("mock")),
                  "large_paste_chars": cfg["flags"]["large_paste_chars"], "folder": cfg["folder"],
                  "lock_on": cfg["lock"]["on"], "lock_mode": cfg["lock"]["mode"], "paste": cfg["flags"].get("paste", "allow")},
         "phase": state["phase"], "start": state["start"], "end": state["end"], "now": common.iso(time.time()),
@@ -2528,6 +2576,9 @@ def route_exam_state():
             out["progress"] = {p: {"present": v["present"], "of": v["of"]} for p, v in midterm.progress(result).items()}
         if state["phase"] == "open" and not preview:
             out["gateway_url"] = cfg.get("gateway_url", "")
+    # A mock test shows each student their result as soon as it ends (the midterm never does).
+    if cfg.get("mock") and participant and (seb or preview) and state["phase"] in ("ended", "closed"):
+        out["result"] = _mock_result(common, cfg, midterm, target, parts)
     return jsonify(out)
 
 
@@ -2594,7 +2645,8 @@ def _exam_board(common, midterm, cfg):
             end_ts = common.parse_iso(state["end"])
         except ValueError:
             pass
-    return {"exam": {"id": cfg["id"], "title": cfg["title"], "parts": parts, "total": 10 * len(parts),
+    return {"exam": {"id": cfg["id"], "title": cfg["title"], "parts": parts, "total": _exam_total(cfg, midterm, parts),
+                     "mock": bool(cfg.get("mock")),
                      "large_paste_chars": cfg["flags"]["large_paste_chars"], "lock_on": cfg["lock"]["on"],
                      "lock_mode": cfg["lock"]["mode"], "profile": cfg["profile"]},
             "phase": state["phase"], "start": state["start"], "end": state["end"], "now": common.iso(time.time()),
@@ -2889,10 +2941,13 @@ def route_admin_exam_results():
         bank = midterm.bank()
     except midterm.eb.BankError as e:
         return jsonify({"exam": {"id": cfg["id"]}, "error": str(e)})
+    off_fn = getattr(midterm, "mock_off", None)   # the mock rule: a midterm does not list the mock scenarios, and the reverse
+    off = off_fn(bank, cfg) if off_fn else set()
     return jsonify({"exam": {"id": cfg["id"], "phase": common.load_state(cfg)["phase"], "parts": parts},
                     "stats": midterm.scenario_stats(entries, parts), "problems": problems,
                     "slots": {p.id: p.slot_ids() for p in midterm.PARTS if p.id in parts},
-                    "scenarios": {part: [sc.id for sc in bank.scenarios[part]] for part in parts},
+                    "scenarios": {part: [sc.id for sc in bank.scenarios[part] if sc.id not in off] for part in parts},
+                    "scenario_tags": {sc.id: list(sc.tags) for part in parts for sc in bank.scenarios[part] if sc.id not in off},
                     "corrections": midterm.corrections()})
 
 
