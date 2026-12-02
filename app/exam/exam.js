@@ -224,7 +224,8 @@
         Object.keys(checks).forEach(function (p) {
             checks[p].forEach(function (i) {
                 var mark = i.ok === null ? (i.present ? 'written answer' : 'missing') : (i.ok ? '✅ right' : (i.present ? '❌ not right' : 'missing'));
-                rows += '<tr><td>' + esc(i.id) + '</td><td>' + esc(mark) + '</td><td class="muted">' + esc(i.note || '') + '</td></tr>';
+                rows += '<tr><td>' + esc(i.id) + '</td><td>' + esc(mark) + '</td><td class="muted">' + esc(i.note || '') +
+                    (i.want ? '<br><span class="want">expected: ' + esc(i.want) + '</span>' : '') + '</td></tr>';
             });
         });
         $('term').innerHTML = '<div style="padding:12px 16px;overflow:auto;height:100%"><p class="muted"># the checks on this student\'s folder now, as on the board</p>' +
@@ -284,6 +285,7 @@
             part.tasks.forEach(function (t) {
                 h += '<li class="' + (t.ok ? 'st-ok' : 'st-bad') + '"><span class="tid">' + (t.ok ? '✅' : '❌') + ' ' + esc(t.id) + '</span><span>' +
                     rich(t.text) + (t.ok || !t.why ? '' : '<br><span class="mock-why">✗ ' + esc(t.why) + '</span>') +
+                    (t.ok || !t.want ? '' : '<br><span class="mock-want">expected: ' + esc(t.want) + '</span>') +
                     '</span><span class="tm">' + (t.ok ? esc(t.marks) : '0') + '/' + esc(t.marks) + '</span></li>';
             });
             h += '</ol>';

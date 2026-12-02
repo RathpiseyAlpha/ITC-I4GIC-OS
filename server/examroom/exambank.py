@@ -107,10 +107,26 @@ def clean_path(text):
     return line.replace("\\ ", " ")
 
 
-def item(slot, ok, present, note="", marks=2):
+def item(slot, ok, present, note="", marks=2, want=""):
     """One checked task. "ok" is for the instructor's board; students see only "present" (the expected file exists).
-    The note says what is wrong, so it is kept only for a task that is not right."""
-    return {"id": slot, "marks": marks, "ok": bool(ok), "present": bool(present), "note": "" if ok else note}
+    The note says what is wrong and "want" what was expected (a command and its result), so both are kept only for a task
+    that is not right."""
+    return {"id": slot, "marks": marks, "ok": bool(ok), "present": bool(present), "note": "" if ok else note,
+            "want": "" if ok else want}
+
+
+def show(text, limit=40):
+    """A file's text for a note: on one line, quoted, cut short."""
+    t = " ".join((text or "").split())
+    return "'%s'" % (t[:limit] + ("..." if len(t) > limit else ""))
+
+
+def listdir(path):
+    """The names in a folder, sorted, or [] when it cannot be read."""
+    try:
+        return sorted(os.listdir(str(path)))
+    except OSError:
+        return []
 
 
 def why(*checks):

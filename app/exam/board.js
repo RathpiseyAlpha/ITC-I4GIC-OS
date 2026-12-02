@@ -289,10 +289,11 @@
             '<th class="num">Modified</th><th>Mode</th></tr></thead><tbody>' + (rows || '<tr><td colspan="6" class="muted"># the folder is empty.</td></tr>') + '</tbody></table>' +
             (r.truncated ? '<p class="f-note"># only the first 3000 entries are listed.</p>' : '');
     }
-    function openFile(path, note) {
+    function openFile(path, note, want) {
         files.open = path;
         drawTree();
-        var where = esc(files.r.root + '/' + path), why = note ? '<br><span class="st-bad">' + esc(note) + '</span>' : '';
+        var where = esc(files.r.root + '/' + path), why = (note ? '<br><span class="st-bad">' + esc(note) + '</span>' : '') +
+            (want ? '<br><span class="want">expected: ' + esc(want) + '</span>' : '');
         $('f-head').innerHTML = where + why;
         $('f-body').innerHTML = '<p class="f-note"># reading…</p>';
         var user = files.user;
@@ -314,18 +315,18 @@
             if (files && files.open === path) $('f-body').innerHTML = '<p class="f-note"># ' + esc(err.message) + '</p>';
         });
     }
-    function showTask(id, note) {
+    function showTask(id, note, want) {
         if (!files || !files.r) return;
         var paths = (files.r.tasks || {})[id] || [];
         var file = paths.filter(function (p) { var n = files.byPath[p]; return n && n.type !== 'dir'; })[0];
         var dir = paths.filter(function (p) { var n = files.byPath[p]; return n && n.type === 'dir'; }).pop();
         if (file || dir) (file || dir).split('/').reduce(function (acc, seg) { files.closed[acc] = false; return acc ? acc + '/' + seg : seg; }, '');
-        if (file) openFile(file, id + ': ' + (note || 'right'));
+        if (file) openFile(file, id + ': ' + (note || 'right'), want);
         else {
             files.open = dir || null;
             drawTree();
             $('f-head').innerHTML = esc(id) + ': ' + (dir ? 'no file of this task is there yet; its folder is ' + esc(files.r.root + '/' + dir) : 'none of the files this task names is there.') +
-                (note ? '<br><span class="st-bad">' + esc(note) + '</span>' : '');
+                (note ? '<br><span class="st-bad">' + esc(note) + '</span>' : '') + (want ? '<br><span class="want">expected: ' + esc(want) + '</span>' : '');
             $('f-body').innerHTML = '';
         }
         $('f-wrap').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -345,7 +346,7 @@
     $('f-reload').addEventListener('click', function () { if (files) loadFiles(files.user, files.source); });
     $('r-checks').addEventListener('click', function (e) {
         var tr = e.target.closest('tr[data-task]');
-        if (tr) showTask(tr.getAttribute('data-task'), tr.getAttribute('data-note'));
+        if (tr) showTask(tr.getAttribute('data-task'), tr.getAttribute('data-note'), tr.getAttribute('data-want'));
     });
 
     function parseCast(text) {
@@ -416,8 +417,9 @@
         if (ch) Object.keys(ch).forEach(function (p) {
             ch[p].forEach(function (i) {
                 var k = i.ok === null ? (i.present ? '<span class="muted">to mark</span>' : '<span class="muted">empty</span>') : i.ok ? '<span class="st-ok"><i class="ico">✅</i>ok</span>' : (i.present ? '<span class="st-bad"><i class="ico">❌</i>wrong</span>' : '<span class="muted">missing</span>');
-                rows += '<tr data-task="' + esc(i.id) + '" data-note="' + esc(i.ok === false ? i.note || '' : '') + '" title="show the files of ' + esc(i.id) + '"><td>' +
-                    esc(i.id) + '</td><td>' + k + '</td><td class="muted">' + esc(i.note || '') + '</td></tr>';
+                rows += '<tr data-task="' + esc(i.id) + '" data-note="' + esc(i.ok === false ? i.note || '' : '') + '" data-want="' + esc(i.ok === false ? i.want || '' : '') +
+                    '" title="show the files of ' + esc(i.id) + '"><td>' + esc(i.id) + '</td><td>' + k + '</td><td class="muted">' + esc(i.note || '') +
+                    (i.ok === false && i.want ? '<br><span class="want">expected: ' + esc(i.want) + '</span>' : '') + '</td></tr>';
             });
         });
         $('r-checks').innerHTML = rows || '<tr><td colspan="3" class="muted"># the exam folder cannot be read.</td></tr>';

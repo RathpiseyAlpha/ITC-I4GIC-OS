@@ -2526,7 +2526,8 @@ def _mock_result(common, cfg, midterm, username, parts):
     for part in pap["parts"]:
         texts = {t["id"]: t["text"] for t in part["tasks"]}
         tasks = [{"id": i["id"], "ok": bool(i["ok"]), "marks": i["marks"], "text": texts.get(i["id"], ""),
-                  "why": "" if i["ok"] else (i.get("note") or ("not done" if not i.get("present") else ""))}
+                  "why": "" if i["ok"] else (i.get("note") or ("not done" if not i.get("present") else "")),
+                  "want": "" if i["ok"] else i.get("want", "")}
                  for i in res.get(part["id"], []) if i["ok"] is not None]
         got = sum(t["marks"] for t in tasks if t["ok"])
         total = sum(t["marks"] for t in tasks)
