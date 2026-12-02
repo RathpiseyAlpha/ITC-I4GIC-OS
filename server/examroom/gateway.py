@@ -536,6 +536,8 @@ class Session:
             # Practice: the student left through "back to the map", a proper exit, so their next start is not a reload.
             self.lockst.update(started=False)
             self.save_lock()
+        elif not self.room_open():
+            return  # the time is up or the exam is closed: events are kept in the record, but nothing locks any more
         elif kind == "fs_exit" and "fs_exit" in on:
             await self.set_lock("fs_refused" if fields.get("why") == "refused" else "fs_exit")
         elif kind == "panel_open" and "panel" in on:

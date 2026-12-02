@@ -2616,7 +2616,10 @@ def _exam_board(common, midterm, cfg):
         result = _exam_checks(cfg, midterm, user, parts)
         prog = midterm.progress(result) if result is not None else None
         now = time.time()
-        if status.get("connected") and now - float(status.get("last_seen", 0)) < 20:
+        over = state["phase"] in ("ended", "closed")
+        if over and status.get("last_seen"):
+            conn, conn_s = "finished", 0   # the time is up or the exam is closed: the session is over for everyone
+        elif status.get("connected") and now - float(status.get("last_seen", 0)) < 20:
             conn, conn_s = "connected", 0
         elif status.get("last_seen"):
             conn_s = now - float(status["last_seen"])
@@ -2625,12 +2628,22 @@ def _exam_board(common, midterm, cfg):
             conn, conn_s = "never", 0
         lock = common.current_lock(user, cfg, state)
         wait = lock.get("mode") == "wait"
+        lock_s = common.lock_seconds(lock)
+        if over:
+            # a lock still on at the end is shown as over, and its time stops at the end of the exam
+            if lock.get("locked") and lock.get("since"):
+                try:
+                    stop = common.parse_iso(state.get("closed_at") or state.get("end"))
+                except (TypeError, ValueError):
+                    stop = now
+                lock_s = float(lock.get("total_s") or 0) + max(0.0, min(stop, now) - float(lock["since"]))
+            lock = dict(lock, locked=False)
         try:
             code = common.unlock_code(user, cfg["id"], lock["n"]) if lock["locked"] and not wait else ""
         except (OSError, ValueError):
             code = ""
         summary.update(locked=bool(lock["locked"]), lock_why=lock["why"] if lock["locked"] else "", lock_n=int(lock["n"]),
-                       lock_s=round(common.lock_seconds(lock)), unlock_code=code,
+                       lock_s=round(lock_s), unlock_code=code,
                        lock_mode="wait" if wait else "code", lock_left=common.lock_left(lock))
         rows.append({"id": sid, "name": info["name"], "user": user, "connection": conn,
                      "connection_s": round(conn_s), "connects": status.get("connects", 0),

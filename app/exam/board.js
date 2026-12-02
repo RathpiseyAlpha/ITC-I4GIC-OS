@@ -131,6 +131,7 @@
             var conn = r.connection === 'connected' ? '<span class="st-ok">● connected</span>'
                 : r.connection === 'reconnecting' ? '<span class="st-partial">◌ reconnecting</span>'
                 : r.connection === 'offline' ? '<span class="st-bad">○ offline ' + esc(mmss(r.connection_s)) + '</span>'
+                : r.connection === 'finished' ? '<span class="muted">✓ finished</span>'
                 : '<span class="muted">○ not yet</span>';
             if (r.locked && r.lock_mode === 'wait') {
                 conn += '<br><span class="badge st-bad" title="' + esc(LOCK_WHY[r.lock_why] || r.lock_why) + '">waiting</span> ' +

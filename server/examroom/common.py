@@ -354,10 +354,11 @@ def summarize(events, status, cfg, state):
     big = max(big_paste, big_input)
     now = now_ts()
     away_now = 0
-    if away_since and status.get("connected"):
+    live = state.get("phase") == "open"   # after the time is up or the close, nothing keeps counting
+    if away_since and status.get("connected") and live:
         away_now = max(0, now - float(away_since))
     total_away = away_ms / 1000.0 + away_now
-    panel_s = panel_ms / 1000.0 + (max(0, now - float(panel_since)) if panel_since and status.get("connected") else 0)
+    panel_s = panel_ms / 1000.0 + (max(0, now - float(panel_since)) if panel_since and status.get("connected") and live else 0)
     offline_s = 0
     if state.get("phase") == "open" and not status.get("connected") and status.get("last_seen"):
         offline_s = max(0, now - float(status["last_seen"]))
