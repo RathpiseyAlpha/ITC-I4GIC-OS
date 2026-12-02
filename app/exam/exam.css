@@ -259,3 +259,4 @@ details summary { cursor: pointer; color: var(--cyan); display: inline; }
 .mock-result li .tid { font-family: var(--font-mono); font-weight: 600; }
 .mock-result li.st-ok .tid { color: var(--green-dim); } .mock-result li.st-bad .tid { color: var(--red); }
 .mock-result li .tm { font-family: var(--font-mono); color: var(--gray); font-size: 13px; }
+.mock-result .mock-why { display: inline-block; margin-top: 4px; font-family: var(--font-mono); font-size: 13.5px; color: var(--red); }

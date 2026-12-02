@@ -228,7 +228,8 @@ def read_lock(user, exam_id, room="exam"):
     if not isinstance(d, dict) or d.get("exam") != exam_id:
         d = {}
     out = {"exam": exam_id, "locked": False, "n": 0, "since": None, "why": "", "total_s": 0.0, "bad": [], "started": False,
-           "opening": None, "end_seen": None, "mode": "code", "until": None, "day": "", "day_n": 0}
+           "opening": None, "end_seen": None, "mode": "code", "until": None, "day": "", "day_n": 0,
+           "finished": None}  # finished: when the student pressed "I'm finished" (epoch seconds), for this opening
     out.update({k: d[k] for k in out if k in d and k != "exam"})
     return out
 
@@ -238,7 +239,7 @@ def current_lock(user, cfg, state):
     again) does not count; the gateway clears it when the student comes back."""
     d = read_lock(user, cfg["id"])
     if d.get("opening") and d["opening"] != state.get("start"):
-        d.update(locked=False, since=None, why="", total_s=0.0, bad=[], started=False, until=None)
+        d.update(locked=False, since=None, why="", total_s=0.0, bad=[], started=False, until=None, finished=None)
     return d
 
 
@@ -621,10 +622,16 @@ def control_dir():
 
 def request_unlock(user, by, room="exam"):
     """Ask the gateway to unlock one student (it checks every second). Needs no root."""
-    if not USER_RE.match(user):
-        raise ValueError("bad user")
+    request_control(user, "unlock", by, room)
+
+
+def request_control(user, action, by, room="exam"):
+    """Ask the gateway to act for one student: unlock, finish (the student's "I'm finished") or unfinish (the
+    instructor lets them continue). The gateway checks the control folder every second. Needs no root."""
+    if not USER_RE.match(user) or action not in ("unlock", "finish", "unfinish"):
+        raise ValueError("bad request")
     tmp = control_dir() / (".%s.%s.tmp" % (user, secrets.token_hex(4)))
-    body = {"action": "unlock", "by": str(by)[:40], "at": round(now_ts(), 3)}
+    body = {"action": action, "by": str(by)[:40], "at": round(now_ts(), 3)}
     if room != "exam":
         body["room"] = "practice"
     with open(tmp, "w", encoding="utf-8") as f:

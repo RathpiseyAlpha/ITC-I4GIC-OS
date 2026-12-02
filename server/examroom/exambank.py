@@ -108,8 +108,17 @@ def clean_path(text):
 
 
 def item(slot, ok, present, note="", marks=2):
-    """One checked task. "ok" is for the instructor's board; students see only "present" (the expected file exists)."""
-    return {"id": slot, "marks": marks, "ok": bool(ok), "present": bool(present), "note": note}
+    """One checked task. "ok" is for the instructor's board; students see only "present" (the expected file exists).
+    The note says what is wrong, so it is kept only for a task that is not right."""
+    return {"id": slot, "marks": marks, "ok": bool(ok), "present": bool(present), "note": "" if ok else note}
+
+
+def why(*checks):
+    """The first problem found, as a short note: checks are (is it wrong?, what to say) in the order to report them."""
+    for bad, note in checks:
+        if bad:
+            return note
+    return ""
 
 
 # ── The blueprint, scenarios and the bank ─────────────────────

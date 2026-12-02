@@ -13,7 +13,7 @@
     // Safe Exam Browser opens this page directly and blocks the portal's other sites, so it keeps a login form here.
     var SEB = /\bSEB\//.test(navigator.userAgent);
     var token = sessionStorage.getItem('authToken') || sessionStorage.getItem(TOKEN_KEY) || '';
-    var state = null, skew = 0, started = false, finished = false, term = null, fit = null, ws = null;
+    var state = null, skew = 0, started = false, finished = false, doneByMe = false, term = null, fit = null, ws = null;
     var wsOpen = false, retry = 0, retryTimer = null, stopReconnect = false;
     var queue = [], awayStart = null, awayWhy = '', noticeTimer = null, pollTimer = null, tickTimer = null;
     var largePaste = 200, rained = false;
@@ -44,6 +44,25 @@
         return p(h) + ':' + p(m) + ':' + p(s);
     }
     function now() { return Date.now() + skew; }
+
+    // "I'm finished": ask first, then end this student's session (the gateway closes the terminal for good).
+    $('done-btn').addEventListener('click', function () { $('done-dialog').classList.remove('hidden'); $('done-no').focus(); });
+    $('done-no').addEventListener('click', function () { $('done-dialog').classList.add('hidden'); if (term) term.focus(); });
+    $('done-yes').addEventListener('click', function () {
+        var b = $('done-yes');
+        b.disabled = true;
+        api('/api/exam/finish', { method: 'POST' }).then(function () {
+            stopReconnect = true;
+            doneByMe = true;
+            state.finished = true;
+            finish();
+            schedulePoll(2000);
+        }).catch(function (err) {
+            b.disabled = false;
+            $('done-dialog').classList.add('hidden');
+            notice('Could not finish: ' + err.message);
+        });
+    });
 
     function api(path, opts) {
         opts = opts || {};
@@ -165,7 +184,8 @@
             schedulePoll(5000);
             return;
         }
-        if (s.phase === 'ended' || s.phase === 'closed' || (finished && s.phase === 'open')) {
+        if (doneByMe && s.phase === 'open' && !s.finished) { location.reload(); return; }   // the instructor let this student continue
+        if (s.phase === 'ended' || s.phase === 'closed' || s.finished || (finished && s.phase === 'open')) {
             finish();
             return;
         }
@@ -239,8 +259,11 @@
         if (panel || locked) { panel = null; locked = ''; applyCover(); }
         started = false;
         finished = true;
-        if (state.exam.mock) { screen('bash — exam room', '<p class="title">' + mockBadge(state.exam) + 'Time is up</p>' + mockResult(state.result)); return; }
-        screen('bash — exam room', '<p class="title">Time is up</p><p>Your terminal is closed. The files in <code>~/' +
+        $('done-dialog').classList.add('hidden');
+        var head = state.finished && state.phase === 'open' ? 'You have finished' : 'Time is up';
+        if (doneByMe && state.phase === 'open') schedulePoll(15000);   // so a "let continue" from the instructor is noticed
+        if (state.exam.mock) { screen('bash — exam room', '<p class="title">' + mockBadge(state.exam) + head + '</p>' + mockResult(state.result)); return; }
+        screen('bash — exam room', '<p class="title">' + head + '</p><p>Your terminal is closed. The files in <code>~/' +
             esc(state.exam.folder) + '/</code> are collected by the instructor; you do not need to do anything else.</p>' +
             '<p class="muted"># you can close this window.</p><p><a class="btn btn-tool" href="index.html#browse">← menu</a></p>');
     }
@@ -260,7 +283,8 @@
                 esc(part.lab) + ' · ' + esc(part.points) + ' / ' + esc(part.of) + '</span></h2><ol class="mock-tasks">';
             part.tasks.forEach(function (t) {
                 h += '<li class="' + (t.ok ? 'st-ok' : 'st-bad') + '"><span class="tid">' + (t.ok ? '✅' : '❌') + ' ' + esc(t.id) + '</span><span>' +
-                    rich(t.text) + '</span><span class="tm">' + (t.ok ? esc(t.marks) : '0') + '/' + esc(t.marks) + '</span></li>';
+                    rich(t.text) + (t.ok || !t.why ? '' : '<br><span class="mock-why">✗ ' + esc(t.why) + '</span>') +
+                    '</span><span class="tm">' + (t.ok ? esc(t.marks) : '0') + '/' + esc(t.marks) + '</span></li>';
             });
             h += '</ol>';
         });
@@ -402,6 +426,17 @@
         term.focus();
     }
 
+    // Tab always completes in the shell: if the focus is elsewhere on the page (the paper, a button), the browser would move
+    // the focus instead of completing. While the exam runs and no dialog is open, Tab goes back to the terminal and to bash.
+    document.addEventListener('keydown', function (e) {
+        if (e.key !== 'Tab' || !started || !term || covered) return;
+        if (!$('done-dialog').classList.contains('hidden') || !$('fs-dialog').classList.contains('hidden')) return;
+        if ($('term').contains(document.activeElement)) return;   // xterm already handles it
+        e.preventDefault();
+        term.focus();
+        if (wsOpen) ws.send(JSON.stringify({ t: 'i', d: e.shiftKey ? '\u001b[Z' : '\t' }));
+    }, true);
+
     function fitNow() {
         try { fit.fit(); } catch (e) {}
         if (term && term.cols < 80) term.resize(80, term.rows);  // never fewer than 80 columns
@@ -468,6 +503,12 @@
         } else if (why === 'ended') {
             stopReconnect = true;
             loadState();
+        } else if (why === 'finished') {
+            stopReconnect = true;
+            doneByMe = true;
+            state.finished = true;
+            finish();
+            schedulePoll(2000);
         } else if (why === 'shell_end') {
             if (ws) { ws.onclose = ws.onmessage = ws.onerror = null; }
             ws = null; wsOpen = false; connecting = false;

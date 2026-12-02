@@ -558,7 +558,7 @@ class Session:
             return
         if d.get("opening") != st.get("start"):
             d.update(opening=st.get("start"), started=False, locked=False, since=None, why="", total_s=0.0, bad=[], end_seen=None,
-                     until=None)
+                     until=None, finished=None)
             self.save_lock()
 
     def lock_msg(self, bad=None):
@@ -742,6 +742,11 @@ async def handler(gw, ws):
         await ws.close(4003, "not open")
         return
     user = data["u"]
+    fin = gw.lock_of(user, cfg["id"])
+    if fin.get("finished") and fin.get("opening") == common.load_state(cfg).get("start"):
+        await ws.send(json.dumps({"t": "bye", "why": "finished"}))   # pressed "I'm finished": no new terminal
+        await ws.close(4004, "finished")
+        return
     cols, rows = term_size(m)
     await run_session(gw, Session(gw, ws, user, cfg, cols, rows), peer)
 
@@ -842,13 +847,18 @@ async def control_loop(gw):
                     os.unlink(path)
                 except OSError:
                     continue
-            if not isinstance(req, dict) or req.get("action") != "unlock":
+            action = req.get("action") if isinstance(req, dict) else None
+            if action not in ("unlock", "finish", "unfinish"):
                 continue
             room = "practice" if req.get("room") == "practice" else "exam"
             cfg = common.load_practice() if room == "practice" else common.load_config()
             if not cfg:
                 continue
             d = gw.lock_of(user, cfg["id"], room)
+            if action in ("finish", "unfinish"):
+                if room == "exam":
+                    await finish_request(gw, user, cfg, d, action, str(req.get("by", ""))[:40])
+                continue
             if not d["locked"]:
                 continue
             now = time.time()
@@ -860,6 +870,32 @@ async def control_loop(gw):
             if sess:
                 await sess.send_json({"t": "unlocked"})
             log.info("unlocked %s by %s", user, req.get("by"))
+
+
+async def finish_request(gw, user, cfg, d, action, by):
+    """The student pressed "I'm finished" (their terminal closes and cannot open again in this opening of the exam),
+    or the instructor lets them continue."""
+    st = common.load_state(cfg)
+    if d.get("opening") != st.get("start"):   # first contact in this opening: start from a clean record
+        d.update(opening=st.get("start"), started=False, locked=False, since=None, why="", total_s=0.0, bad=[], end_seen=None,
+                 until=None, finished=None)
+    if action == "finish":
+        if d.get("finished") or st["phase"] != "open":
+            return
+        d.update(finished=round(time.time(), 3), locked=False, since=None, until=None)
+        gw.save_lock(user)
+        append_event(user, "finish", folder=common.room_dir(user, "exam"), by=by)
+        sess = gw.sessions.get((user, "exam"))
+        if sess:
+            await sess.bye("finished", 4004)
+        log.info("finished %s", user)
+    else:
+        if not d.get("finished"):
+            return
+        d.update(finished=None)
+        gw.save_lock(user)
+        append_event(user, "unfinish", folder=common.room_dir(user, "exam"), by=by)
+        log.info("unfinished %s by %s", user, by)
 
 
 PRACTICE_KEEP_DAYS = 14

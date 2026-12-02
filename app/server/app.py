@@ -2519,7 +2519,8 @@ def _mock_result(common, cfg, midterm, username, parts):
     out, points, of = [], 0, 0
     for part in pap["parts"]:
         texts = {t["id"]: t["text"] for t in part["tasks"]}
-        tasks = [{"id": i["id"], "ok": bool(i["ok"]), "marks": i["marks"], "text": texts.get(i["id"], "")}
+        tasks = [{"id": i["id"], "ok": bool(i["ok"]), "marks": i["marks"], "text": texts.get(i["id"], ""),
+                  "why": "" if i["ok"] else (i.get("note") or ("not done" if not i.get("present") else ""))}
                  for i in res.get(part["id"], []) if i["ok"] is not None]
         got = sum(t["marks"] for t in tasks if t["ok"])
         total = sum(t["marks"] for t in tasks)
@@ -2544,6 +2545,7 @@ def route_exam_state():
     parts = _exam_student_parts(cfg, midterm, target, _exam_parts(cfg, midterm))
     sid = _USER_TO_SID.get(target)
     participant = bool(sid)
+    finished = bool(participant and common.current_lock(target, cfg, state).get("finished"))
     seb = _exam_seb(cfg, common)
     pm = _exam_part_marks(cfg, midterm)
     out = {
@@ -2556,7 +2558,7 @@ def route_exam_state():
         "phase": state["phase"], "start": state["start"], "end": state["end"], "now": common.iso(time.time()),
         "me": {"user": target, "id": sid or "", "name": STUDENTS.get(sid, {}).get("name", "") if sid else "",
                "admin": is_admin, "participant": participant},
-        "seb_ok": seb, "seb_required": bool(cfg["seb"].get("required")),
+        "seb_ok": seb, "seb_required": bool(cfg["seb"].get("required")), "finished": finished,
     }
     show = (state["phase"] in ("open", "ended") and participant and seb) or (preview and participant)
     if show:
@@ -2577,7 +2579,7 @@ def route_exam_state():
         if state["phase"] == "open" and not preview:
             out["gateway_url"] = cfg.get("gateway_url", "")
     # A mock test shows each student their result as soon as it ends (the midterm never does).
-    if cfg.get("mock") and participant and (seb or preview) and state["phase"] in ("ended", "closed"):
+    if cfg.get("mock") and participant and (seb or preview) and (state["phase"] in ("ended", "closed") or finished):
         out["result"] = _mock_result(common, cfg, midterm, target, parts)
     return jsonify(out)
 
@@ -2592,8 +2594,11 @@ def route_exam_ticket():
     username = request._session["username"]  # type: ignore
     if username not in _USER_TO_SID:
         return jsonify({"error": "This account is not on the exam roster."}), 403
-    if common.load_state(cfg)["phase"] != "open":
+    state = common.load_state(cfg)
+    if state["phase"] != "open":
         return jsonify({"error": "The exam is not open."}), 409
+    if common.current_lock(username, cfg, state).get("finished"):
+        return jsonify({"error": "You have finished this exam."}), 409
     if not _exam_seb(cfg, common):
         return jsonify({"error": "Open the exam in Safe Exam Browser."}), 403
     try:
@@ -2602,6 +2607,47 @@ def route_exam_ticket():
         print("[exam] ticket:", exc, flush=True)
         return jsonify({"error": "The exam server is not ready (ticket key)."}), 503
     return jsonify({"ticket": ticket, "url": cfg.get("gateway_url", ""), "ttl": common.TICKET_TTL})
+
+
+@app.route("/api/exam/finish", methods=["POST"])
+@auth_required
+def route_exam_finish():
+    """The student's "I'm finished": the gateway closes their terminal and refuses a new one in this opening. Their files
+    stay in the exam folder and are collected at the close, like everyone's."""
+    common, _midterm = _exam_modules()
+    cfg = common.load_config() if common else None
+    if not cfg:
+        return jsonify({"error": "No exam is set up."}), 404
+    username = request._session["username"]  # type: ignore
+    if username not in _USER_TO_SID:
+        return jsonify({"error": "This account is not on the exam roster."}), 403
+    if common.load_state(cfg)["phase"] != "open":
+        return jsonify({"error": "The exam is not open."}), 409
+    try:
+        common.request_control(username, "finish", username)
+    except (OSError, ValueError):
+        return jsonify({"error": "The exam server is not ready (control folder)."}), 500
+    _EXAM_CACHE["board"] = None
+    return jsonify({"ok": True})
+
+
+@app.route("/api/admin/exam/unfinish", methods=["POST"])
+@admin_required
+def route_admin_exam_unfinish():
+    """The instructor lets a student who pressed "I'm finished" by mistake continue."""
+    common, _midterm = _exam_modules()
+    cfg = common.load_config() if common else None
+    if not cfg:
+        return jsonify({"error": "No exam is set up."}), 404
+    user = str((request.get_json(silent=True) or {}).get("user", ""))
+    if not common.USER_RE.match(user) or user not in _USER_TO_SID:
+        return jsonify({"error": "Unknown student."}), 404
+    try:
+        common.request_control(user, "unfinish", request._session["username"])  # type: ignore
+    except (OSError, ValueError):
+        return jsonify({"error": "The control folder is missing; run examctl install again."}), 500
+    _EXAM_CACHE["board"] = None
+    return jsonify({"ok": True})
 
 
 def _exam_board(common, midterm, cfg):
@@ -2617,7 +2663,10 @@ def _exam_board(common, midterm, cfg):
         prog = midterm.progress(result) if result is not None else None
         now = time.time()
         over = state["phase"] in ("ended", "closed")
-        if over and status.get("last_seen"):
+        fin_at = common.current_lock(user, cfg, state).get("finished")
+        if fin_at:
+            conn, conn_s = "finished", 0   # the student pressed "I'm finished"
+        elif over and status.get("last_seen"):
             conn, conn_s = "finished", 0   # the time is up or the exam is closed: the session is over for everyone
         elif status.get("connected") and now - float(status.get("last_seen", 0)) < 20:
             conn, conn_s = "connected", 0
@@ -2648,6 +2697,7 @@ def _exam_board(common, midterm, cfg):
         rows.append({"id": sid, "name": info["name"], "user": user, "connection": conn,
                      "connection_s": round(conn_s), "connects": status.get("connects", 0),
                      "last_cmd": status.get("last_cmd", ""), "truncated": bool(status.get("truncated")),
+                     "finished_at": fin_at,
                      "progress": prog, "points": sum(p["points"] for p in prog.values()) if prog else None,
                      **summary})
     order = {"high": 0, "review": 1, "": 2}

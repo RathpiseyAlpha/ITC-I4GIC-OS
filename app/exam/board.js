@@ -131,7 +131,9 @@
             var conn = r.connection === 'connected' ? '<span class="st-ok">● connected</span>'
                 : r.connection === 'reconnecting' ? '<span class="st-partial">◌ reconnecting</span>'
                 : r.connection === 'offline' ? '<span class="st-bad">○ offline ' + esc(mmss(r.connection_s)) + '</span>'
-                : r.connection === 'finished' ? '<span class="muted">✓ finished</span>'
+                : r.connection === 'finished' ? (r.finished_at ? '<span class="st-ok">✓ finished early ' + esc(clock(r.finished_at)) + '</span>' +
+                    (board.phase === 'open' ? ' <button class="btn-link" type="button" data-unfinish="' + esc(r.user) + '" title="let the student continue">let continue</button>' : '')
+                    : '<span class="muted">✓ finished</span>')
                 : '<span class="muted">○ not yet</span>';
             if (r.locked && r.lock_mode === 'wait') {
                 conn += '<br><span class="badge st-bad" title="' + esc(LOCK_WHY[r.lock_why] || r.lock_why) + '">waiting</span> ' +
@@ -171,6 +173,14 @@
                 .catch(function (err) { $('updated').textContent = 'error: ' + err.message; });
             return;
         }
+        var uf = e.target.closest && e.target.closest('[data-unfinish]');
+        if (uf) {
+            uf.disabled = true;
+            api('/api/admin/exam/unfinish', { method: 'POST', body: { user: uf.getAttribute('data-unfinish') } })
+                .then(function () { setTimeout(load, 1500); })
+                .catch(function (err) { $('updated').textContent = 'error: ' + err.message; });
+            return;
+        }
         var c = e.target.closest && e.target.closest('[data-code]');
         if (c && board) {
             var who = c.getAttribute('data-code'), row = board.rows.filter(function (x) { return x.user === who; })[0];
@@ -203,7 +213,8 @@
         disconnect: 'terminal disconnected', replaced: 'opened in another tab', shell_end: 'shell ended',
         open_failed: 'shell refused', reload: 'page reloaded', note: 'note',
         screens: 'screens', panel_open: 'side panel opened', panel_close: 'side panel closed', kb_lock: 'keyboard lock',
-        lock: 'exam locked', unlock: 'unlocked with the code', unlock_bad: 'wrong unlock code'
+        lock: 'exam locked', unlock: 'unlocked with the code', unlock_bad: 'wrong unlock code',
+        finish: 'pressed I\'m finished', unfinish: 'allowed to continue'
     };
 
     function openReplay(user) {
