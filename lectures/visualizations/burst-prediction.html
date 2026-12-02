@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script>try{var t=localStorage.getItem('os-theme')||'light';if(t==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Predicting the Next CPU Burst</title>
+<style>
+  :root{
+    --bg:#0f1722; --panel:#16212f; --ink:#e7eef7; --muted:#8aa0b6;
+    --accent:#60a5fa; --border:#233042;
+    --ok:#22c55e; --bad:#ef4444; --pick:#f59e0b;
+    --s1:#0c141d; --s2:#0e1826; --s3:#13233f; --s4:#243446; --s5:#2e4459; --s6:#33485f;
+    --s7:#1b2735; --s9:#1a2942; --s12:#1d2c3e; --t1:#cdd9e6;
+    --c0:#3b82f6; --c1:#a855f7; --c2:#f59e0b; --c3:#22c55e; --c4:#ec4899; --c5:#14b8a6;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:var(--sans);background:var(--bg);color:var(--ink)}
+  h1{margin:0}
+  .sub{color:var(--muted);margin-top:4px}
+  .wrap{display:flex;gap:20px;padding:20px 24px 70px;flex-wrap:wrap}
+  .stage{flex:1 1 540px;min-width:0;background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:18px}
+  .side{flex:0 0 370px;min-width:0;max-width:100%;position:sticky;top:calc(var(--hh,92px) + 12px);align-self:flex-start}
+  .caption{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px;min-height:110px;margin-bottom:14px}
+  .caption .step{color:var(--accent);font-size:12px;text-transform:uppercase;letter-spacing:.08em;margin-bottom:6px}
+  .caption .text{font-size:15px;line-height:1.55}
+  .verdict{font-size:16px;font-weight:700;margin-top:10px}
+  .verdict.ok{color:var(--ok)} .verdict.bad{color:var(--bad)} .verdict.warn{color:var(--pick)}
+  .controls{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px;align-items:center}
+  button{background:var(--s4);color:var(--ink);border:1px solid var(--s6);border-radius:8px;padding:9px 14px;font-size:14px;cursor:pointer;transition:.15s;font-family:inherit}
+  button:hover:not(:disabled){background:var(--s5)}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  button.primary{background:var(--accent);color:#06121f;border-color:var(--accent);font-weight:600}
+  button.small{padding:5px 9px;font-size:12px}
+  .tabgroup{background:linear-gradient(160deg,var(--s9),var(--s2));border:1px solid var(--border);border-radius:14px;padding:8px;margin-bottom:14px}
+  .algos{display:flex;flex-wrap:wrap;gap:4px;background:rgba(0,0,0,.18);border:1px solid var(--border);border-radius:11px;padding:4px}
+  .algos button{flex:1 1 auto;background:transparent;border:1px solid transparent;border-radius:9px;padding:9px 11px;color:var(--muted);font-weight:600;font-size:13px}
+  .algos button:hover:not(.active){background:rgba(128,160,200,.12);color:var(--ink)}
+  .algos button.active{background:linear-gradient(180deg,#7cbaff,#3f82e6);color:#06152b;border-color:rgba(255,255,255,.22);font-weight:700;box-shadow:0 3px 9px rgba(37,99,235,.35)}
+  .progress{font-size:12px;color:var(--muted);margin-left:auto}
+  .builder{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:14px}
+  .builder h3,.blockTitle{margin:0 0 10px;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--accent);font-weight:700}
+  .blockTitle{color:var(--muted);font-weight:600;font-size:11px}
+  .brow{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
+  input[type=text],input[type=number],select{background:var(--s1);color:var(--ink);border:1px solid var(--s6);border-radius:7px;padding:7px 8px;font-size:14px;font-family:inherit}
+  input[type=number]{width:64px}
+  select{min-width:0;max-width:100%}
+  input[type=range]{accent-color:var(--accent);flex:1;min-width:120px}
+  .hint{font-size:12px;color:var(--muted);margin-top:6px;line-height:1.5}
+  .msg{font-size:12px;color:var(--pick);min-height:16px;margin-top:4px}
+  label.lbl{font-size:13px;color:var(--muted)}
+  table.t{border-collapse:collapse;width:100%;font-size:13px}
+  table.t th,table.t td{border:1px solid var(--border);padding:6px 8px;text-align:center}
+  table.t th{background:var(--s7);color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+  .stats{display:flex;gap:22px;margin-top:16px;flex-wrap:wrap}
+  .stat .big{font-size:24px;font-weight:800}
+  .stat .lab{font-size:11px;color:var(--muted)}
+  .chip{display:inline-flex;align-items:center;justify-content:center;min-width:34px;padding:5px 10px;border-radius:8px;font-weight:700;font-size:13px;color:#fff;background:var(--c0)}
+  .legend{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:14px;font-size:13px;margin-bottom:14px}
+  .legend .row{display:flex;align-items:center;gap:10px;margin:6px 0}
+  .sq{width:18px;height:14px;border-radius:3px;flex:0 0 auto;border:1px solid var(--border)}
+  code,.mono{font-family:var(--mono)}
+  b.ok{color:var(--ok)} b.bad{color:var(--bad)} b.warn{color:var(--pick)}
+  header{position:sticky;top:0;z-index:50;background:var(--bg);border-bottom:1px solid var(--border);padding:clamp(10px,2.2vh,22px) clamp(16px,3vw,28px);
+         display:grid;grid-template-columns:auto 1fr auto;align-items:center;column-gap:14px;row-gap:2px}
+  header a.back{grid-column:1;grid-row:1 / span 2;font-size:13px;color:var(--accent);text-decoration:none;font-weight:600}
+  header h1{grid-column:2;grid-row:1;font-size:clamp(17px,2.5vh,24px)}
+  header .sub{grid-column:2;grid-row:2;font-size:clamp(11px,1.5vh,14px)}
+  .lobj{margin:16px 24px 0;border:1px solid var(--s6);border-left:4px solid var(--accent);border-radius:10px;background:rgba(96,165,250,.08);padding:2px 16px}
+  .lobj summary{cursor:pointer;padding:11px 0;font-weight:700;color:var(--accent);font-size:14px}
+  .lobj summary span{color:var(--muted);font-weight:500;font-size:12px}
+  .lobj ul{margin:4px 0 14px;padding-left:22px;color:var(--t1);font-size:13.5px;line-height:1.7}
+  .fsBtn{grid-column:3;grid-row:1 / span 2;justify-self:end;font-size:clamp(11px,1.5vh,13px);font-weight:600;padding:8px 12px;white-space:nowrap}
+  .fsExit{position:fixed;top:14px;right:16px;z-index:100;display:none;font-size:13px;font-weight:600;padding:8px 12px}
+  .fsRoot:fullscreen{background:var(--bg);overflow:auto;padding:20px}
+  .fsRoot:fullscreen .fsExit{display:inline-flex}
+  .fsRoot:fullscreen .side{top:14px}
+  @media (max-width:820px){ .side{position:static;flex:1 1 100%} .wrap{padding:14px} .lobj{margin:12px 14px 0}
+    header{grid-template-columns:1fr auto} header a.back{grid-column:1;grid-row:auto} header h1,header .sub{grid-column:1 / -1;grid-row:auto} .fsBtn{grid-column:2;grid-row:1} }
+
+  .box{background:var(--s1);border:1px solid var(--border);border-radius:12px;padding:12px 14px}
+  .box h4{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);display:flex;gap:8px;align-items:center;justify-content:space-between}
+  .kv{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px dashed var(--border);font-size:14px}
+  .kv:last-child{border-bottom:0}
+  .kv b{font-family:var(--mono)}
+  .hot{outline:3px solid var(--pick);outline-offset:2px;transition:outline-color .2s}
+  .flash{animation:flash .9s ease}
+  @keyframes flash{0%{background:rgba(246,185,59,.45)}100%{background:transparent}}
+  .pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:700;letter-spacing:.04em;background:var(--s5);color:var(--ink)}
+  .pill.ok{background:var(--ok);color:#fff} .pill.bad{background:var(--bad);color:#fff} .pill.pick{background:var(--pick);color:#fff} .pill.acc{background:var(--accent);color:var(--on-accent,#fff)}
+  .code{font-family:var(--mono);font-size:13px;line-height:1.75;background:var(--s1);border:1px solid var(--border);border-radius:8px;padding:6px 0;overflow-x:auto}
+  .cl{padding:0 12px;white-space:pre;color:var(--t1);border-left:3px solid transparent}
+  .cl.on{background:rgba(96,165,250,.18);border-left-color:var(--accent)}
+  .cl.err{background:rgba(239,68,68,.14);border-left-color:var(--bad)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+  @media (max-width:900px){ .grid2,.grid3{grid-template-columns:1fr} }
+  .muted{color:var(--muted)}
+  .note{font-size:13px;color:var(--muted);line-height:1.55;margin:10px 0 0}
+  table.t td.l,table.t th.l{text-align:left}
+  tr.on td{background:rgba(246,185,59,.18)}
+  .gone{opacity:.35;text-decoration:line-through}
+  .legend .row{display:block;line-height:1.55}
+  .legend .row .pill{margin-right:6px}
+
+</style>
+<style id="os-theme-vars">
+html[data-theme=light]{
+  --bg:#f4f7fb; --panel:#ffffff; --ink:#16222e; --muted:#566575; --border:#d5deea; --accent:#2563eb;
+  --s1:#eef2f7; --s2:#f1f5fa; --s3:#dce9fb; --s4:#e8eef5; --s5:#d8e2ec; --s6:#c3cdd9;
+  --s7:#e4eaf1; --s8:#e1e9f4; --s9:#eaf0f7; --s10:#e6ecf3; --s11:#dbe6f2; --s12:#e2e9f1; --s13:#cdd8e4;
+  --t1:#2a3744; --t2:#4b5a6b; --t3:#23415f;
+  --ok:#15803d; --bad:#dc2626; --pick:#b45309;
+  color-scheme:light;
+}
+html[data-theme=light] body{background:var(--bg);color:var(--ink)}
+.themeBtn{position:fixed;right:16px;bottom:16px;z-index:120;background:var(--s4,#243446);color:var(--ink,#e7eef7);
+  border:1px solid var(--s6,#33485f);border-radius:999px;padding:9px 15px;font:600 13px/1 var(--sans);
+  cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.32);display:inline-flex;align-items:center;gap:7px;transition:.15s}
+.themeBtn:hover{border-color:var(--accent);transform:translateY(-1px)}
+.themeBtn .ic{font-size:15px;line-height:1}
+</style>
+<link rel="stylesheet" href="os-theme.css">
+</head>
+<body>
+<header>
+  <a class="back" href="index.html">&larr; All visualizations</a>
+  <h1>Predicting the Next CPU Burst</h1>
+  <div class="sub">Week 5 — SJF needs the length of the next CPU burst, so the scheduler predicts it from the past. Change α and the bursts, and watch the prediction follow the real bursts.</div>
+</header>
+<details open class="lobj"><summary>&#127919; Learning objectives <span>&mdash; what you should be able to do (click to minimize)</span></summary><ul><li>Apply the exponential average: <code>τ(n+1) = α · t(n) + (1 − α) · τ(n)</code>.</li><li>Explain what α does: α = 0 ignores the measurements, α = 1 trusts only the last burst, α = ½ weighs them equally.</li><li>Explain why a prediction is needed: the next burst length is unknown when the scheduler must choose.</li></ul></details>
+<div class="wrap">
+  <div class="stage">
+
+    <p class="blockTitle">Measured bursts t(n) (bars) and predictions τ(n) (line)</p>
+    <svg id="chart" viewBox="0 0 680 260" role="img" aria-label="Chart of measured bursts and predictions" style="width:100%;display:block"></svg>
+    <table class="t" id="tbl" style="margin-top:12px"></table>
+  </div>
+  <div class="side">
+
+    <div class="builder">
+      <h3>Your numbers</h3>
+      <div class="brow"><label class="lbl" style="width:60px">α</label><input type="range" id="alpha" min="0" max="1" step="0.05" value="0.5" oninput="rebuild()"><b id="av" class="mono"></b></div>
+      <div class="brow"><label class="lbl" style="width:60px">τ(0)</label><input type="number" id="tau0" value="10" min="0" max="99" oninput="rebuild()"><span class="hint" style="margin:0">first guess (ms)</span></div>
+      <div class="brow"><label class="lbl" style="width:60px">bursts</label><input type="text" id="bursts" value="8 4 5 12 12 3 4" style="flex:1" oninput="rebuild()"></div>
+      <div class="msg" id="err"></div>
+    </div>
+    <div class="controls">
+      <button id="prevBtn" onclick="prev()">◀ Prev</button>
+      <button id="nextBtn" class="primary" onclick="next()">Next ▶</button>
+      <button id="playBtn" onclick="togglePlay()">▶ Play</button>
+      <button onclick="reset()">↻ Reset</button>
+    </div>
+    <div class="caption">
+      <div class="step" id="stepLabel"></div>
+      <div class="text" id="captionText"></div>
+      <div class="verdict" id="verdict"></div>
+    </div>
+
+  </div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+let STEPS=[], step=0, playing=false, timer=null;
+function show(){ const s=STEPS[step]; $('stepLabel').textContent='Step '+(step+1)+' of '+STEPS.length+(s.label?' · '+s.label:'');
+  $('captionText').innerHTML=s.cap; $('verdict').innerHTML=s.verdict||''; $('verdict').className='verdict '+(s.vc||'ok');
+  draw(s,step); $('prevBtn').disabled=step===0; $('nextBtn').disabled=step===STEPS.length-1; }
+function setSteps(a){ stopPlay(); STEPS=a; step=0; show(); }
+function next(){ if(step<STEPS.length-1){ step++; show(); } else stopPlay(); }
+function prev(){ if(step>0){ step--; show(); } }
+function reset(){ stopPlay(); step=0; show(); }
+function togglePlay(){ if(playing) return stopPlay(); if(step>=STEPS.length-1){ step=0; show(); } playing=true; $('playBtn').textContent='⏸ Pause';
+  timer=setInterval(()=>{ if(step>=STEPS.length-1) stopPlay(); else next(); },2200); }
+function stopPlay(){ playing=false; clearInterval(timer); const b=$('playBtn'); if(b) b.textContent='▶ Play'; }
+document.addEventListener('keydown',e=>{ const tg=(e.target.tagName||'').toLowerCase(); if(tg==='input'||tg==='select'||tg==='textarea') return;
+  if(e.key==='ArrowRight') next(); else if(e.key==='ArrowLeft') prev(); else if(e.key===' '){ e.preventDefault(); togglePlay(); } });
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+
+
+let A=.5, T0=10, B=[];
+function parse(){ const v=$('bursts').value.trim().split(/[\s,]+/).map(Number).filter(x=>isFinite(x)&&x>=0); return v.slice(0,12); }
+const f=x=>(Math.round(x*100)/100).toString();
+function build(){ const taus=[T0]; B.forEach((t,i)=>taus.push(A*t+(1-A)*taus[i]));
+  const a=[{n:-1,taus,cap:'The scheduler starts with a guess, <b>τ(0) = '+T0+'</b>. Press Next: after each burst it measures t(n) and updates the prediction with α = <b>'+A+'</b>.'}];
+  B.forEach((t,i)=>a.push({n:i,taus,cap:'Burst '+i+' took <b>t('+i+') = '+t+'</b>. New prediction: τ('+(i+1)+') = '+A+' × '+t+' + '+f(1-A)+' × '+f(taus[i])+' = <b>'+f(taus[i+1])+'</b>.'+(i===B.length-1?' '+(A===0?'With α = 0 the prediction never moves: the past is ignored.':A===1?'With α = 1 the prediction is just the last burst.':'Try α = 0 and α = 1 to see the two extremes.'):'')}));
+  return a; }
+function rebuild(){ A=+$('alpha').value; T0=+$('tau0').value||0; B=parse(); $('av').textContent=A.toFixed(2);
+  $('err').textContent=B.length?'':'Type at least one burst length.'; if(!B.length) return; setSteps(build()); }
+function draw(s){ const taus=s.taus, n=s.n, W=680,H=260,L=40,R=10,T=14,Bm=30, mx=Math.max(...B,...taus,1)*1.15, cw=(W-L-R)/(B.length+1), y=v=>T+(H-T-Bm)*(1-v/mx);
+  let g='<line x1="'+L+'" y1="'+(H-Bm)+'" x2="'+(W-R)+'" y2="'+(H-Bm)+'" stroke="var(--border)"/>';
+  for(let k=0;k<=4;k++){ const v=mx*k/4; g+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="var(--border)" stroke-dasharray="3 4" opacity=".6"/>'; }
+  B.forEach((t,i)=>{ const x=L+cw*(i+.5)+cw*.2, on=i<=n; g+='<rect x="'+x+'" y="'+y(t)+'" width="'+(cw*.6)+'" height="'+(H-Bm-y(t))+'" rx="4" fill="'+(on?'var(--accent)':'var(--s5)')+'" opacity="'+(i===n?1:.75)+'"/>'; });
+  const pts=taus.slice(0,n+2).map((v,i)=>[L+cw*(i+.5)+cw*.5,y(v)]);
+  if(pts.length>1) g+='<polyline points="'+pts.map(p=>p.join(',')).join(' ')+'" fill="none" stroke="var(--pick)" stroke-width="3"/>';
+  pts.forEach((p,i)=>{ g+='<circle cx="'+p[0]+'" cy="'+p[1]+'" r="'+(i===n+1?6:4)+'" fill="var(--pick)"/>'; });
+  $('chart').innerHTML=g;
+  $('tbl').innerHTML='<tr><th>n</th><th>t(n) measured</th><th>τ(n) predicted before</th><th>τ(n+1) next prediction</th></tr>'+B.map((t,i)=>'<tr class="'+(i===n?'on':'')+'"><td>'+i+'</td><td>'+(i<=n?t:'?')+'</td><td>'+(i<=n+1?f(taus[i]):'')+'</td><td>'+(i<=n?f(taus[i+1]):'')+'</td></tr>').join('');
+}
+rebuild();
+
+</script>
+<script>(function(){function h(){var el=document.querySelector("header");document.documentElement.style.setProperty("--hh",(el?el.offsetHeight:92)+"px");}window.addEventListener("resize",h);h();})();</script>
+<script>(function(){
+  var wrap=document.querySelector('[data-fs-root]')||document.querySelector('.wrap'); if(!wrap) return; wrap.classList.add('fsRoot');
+  var header=document.querySelector('header'); if(!header) return;
+  function reqFs(el){ (el.requestFullscreen||el.webkitRequestFullscreen||function(){}).call(el); }
+  function exitFs(){ (document.exitFullscreen||document.webkitExitFullscreen||function(){}).call(document); }
+  function fsEl(){ return document.fullscreenElement||document.webkitFullscreenElement||null; }
+  var enter=document.createElement('button');
+  enter.className='fsBtn'; enter.type='button';
+  enter.innerHTML='<span class="fsIcon">⛶ </span><span class="fsTxt">Full screen</span>';
+  enter.addEventListener('click',function(){ fsEl()===wrap?exitFs():reqFs(wrap); });
+  header.appendChild(enter);
+  var exit=document.createElement('button');
+  exit.className='fsExit'; exit.type='button';
+  exit.innerHTML='✕ Exit full screen';
+  exit.addEventListener('click',exitFs);
+  wrap.appendChild(exit);
+  function sync(){ var t=enter.querySelector('.fsTxt'); if(t) t.textContent=(fsEl()===wrap)?'Exit full screen':'Full screen'; }
+  document.addEventListener('fullscreenchange',sync);
+  document.addEventListener('webkitfullscreenchange',sync);
+})();</script>
+<script>(function(){
+  var KEY='os-theme', root=document.documentElement;
+  function cur(){ return root.getAttribute('data-theme')==='light'?'light':'dark'; }
+  function apply(t){ if(t==='light') root.setAttribute('data-theme','light'); else root.removeAttribute('data-theme'); }
+  var btn=document.createElement('button');
+  btn.className='themeBtn'; btn.type='button'; btn.title='Toggle light / dark';
+  document.body.appendChild(btn);
+  function render(){ btn.innerHTML = cur()==='light' ? '<span class="ic">☾</span><span>Dark</span>' : '<span class="ic">☀</span><span>Light</span>'; }
+  render();
+  btn.addEventListener('click',function(){ var t=cur()==='light'?'dark':'light'; apply(t); try{localStorage.setItem(KEY,t);}catch(e){} render(); window.dispatchEvent(new Event('themechange')); });
+})();</script>
+<script src="viz-nav.js"></script>
+<script src="viz-nav.js"></script>
+</body>
+</html>

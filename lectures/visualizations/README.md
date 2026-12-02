@@ -5,13 +5,21 @@ Step-through, animated explanations of OS concepts. Each file is **self-containe
 | Visualization | Topic | Activity |
 |---------------|-------|----------|
 | [interrupts-dual-mode.html](interrupts-dual-mode.html) | Interrupts and dual-mode operation: a device interrupt, a system call, the timer and an illegal instruction each switch the CPU from user mode to kernel mode and back | Week 1 (Ch 1) |
+| [trap-vs-interrupt.html](trap-vs-interrupt.html) | Traps vs interrupts: a device, the timer, a divide by zero, a system call and a privileged instruction; guess, then follow the mode bit, the vector and the handler | Week 1 (Ch 1) |
+| [storage-caching.html](storage-caching.html) | Storage hierarchy and caching: one integer from the disk to a register and back, with misses, a hit and copies that differ | Week 1 (Ch 1) |
 | [system-call-path.html](system-call-path.html) | One request from a C program down to the hardware, through a monolithic, a layered and a microkernel operating system | Week 2 (Ch 2) |
+| [process-memory.html](process-memory.html) | A process in memory: text, data, heap and stack while a C program runs | Week 3 (Ch 3) |
 | [process-states.html](process-states.html) | Process states and the PCB: fire events and watch processes move between new, ready, running, waiting and terminated, with a context switch at each change | Week 3 (Ch 3) |
+| [context-switch.html](context-switch.html) | Context switch: save to one PCB, load from the other, the timeline and the cost of switching | Week 3 (Ch 3) |
 | [fork-tree.html](fork-tree.html) | `fork()` process trees: step through small C programs and count the processes and the lines of output | Week 3 (Ch 3) |
+| [zombie-orphan.html](zombie-orphan.html) | Zombie and orphan processes: the process table as parent and child end in different orders | Week 3 (Ch 3) |
+| [pipe.html](pipe.html) | Ordinary pipe with pipe() and fork(): file-descriptor tables, closing unused ends, end of file | Week 3 · Activity 2 |
+| [bounded-buffer.html](bounded-buffer.html) | Circular bounded buffer with in and out: produce, consume, and why it holds N − 1 items | Week 3 (Ch 3) |
 | [threads-in-motion.html](threads-in-motion.html) | Animated infographic (loops, or step by step): one process, its kernel threads, the cores and the matching `ps -L` output | Week 4 (Ch 4) |
 | [threading-models.html](threading-models.html) | Many-to-one, one-to-one and many-to-many threading models, and what stops when one thread blocks | Week 4 (Ch 4) |
 | [amdahls-law.html](amdahls-law.html) | Amdahl's law: how the serial fraction limits the speedup from more cores | Week 4 (Ch 4) |
 | [cpu-scheduling.html](cpu-scheduling.html) | FCFS, SJF, SRTF, Round Robin and Priority on the same processes, one time unit at a time, with waiting-time comparison | Weeks 5–6 (Ch 5–6) |
+| [burst-prediction.html](burst-prediction.html) | Predicting the next CPU burst with the exponential average, with an α slider and a chart | Week 5 (Ch 5) |
 | [mlfq.html](mlfq.html) | Multilevel feedback queue: demotion after a full quantum, staying up after early I/O, and the priority boost | Week 6 (Ch 6) |
 | [critical-section.html](critical-section.html) | Race conditions: you choose which thread runs each instruction and test six attempts at mutual exclusion, from no lock to Peterson and test-and-set. Two robots act out each step (door, room, shared counter, lock, turn and flags), and the lines that make each attempt work or fail are tagged in the code | Week 7 (Ch 7) |
 | [producer-consumer.html](producer-consumer.html) | Semaphores & producer/consumer (bounded buffer): why FIFO buffering, precedence with a semaphore = 0, counting semaphores (`chars`/`space`), and `lock = 1` as a mutex for two producers — each shown broken ✗ then fixed ✓ | Week 8 (Ch 8) |

@@ -269,5 +269,6 @@ render();
   render();
   btn.addEventListener('click',function(){ var t=cur()==='light'?'dark':'light'; apply(t); try{localStorage.setItem(KEY,t);}catch(e){} render(); window.dispatchEvent(new Event('themechange')); });
 })();</script>
+<script src="viz-nav.js"></script>
 </body>
 </html>

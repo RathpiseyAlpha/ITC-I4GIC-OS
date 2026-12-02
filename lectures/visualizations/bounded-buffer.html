@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script>try{var t=localStorage.getItem('os-theme')||'light';if(t==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bounded Buffer (in / out)</title>
+<style>
+  :root{
+    --bg:#0f1722; --panel:#16212f; --ink:#e7eef7; --muted:#8aa0b6;
+    --accent:#60a5fa; --border:#233042;
+    --ok:#22c55e; --bad:#ef4444; --pick:#f59e0b;
+    --s1:#0c141d; --s2:#0e1826; --s3:#13233f; --s4:#243446; --s5:#2e4459; --s6:#33485f;
+    --s7:#1b2735; --s9:#1a2942; --s12:#1d2c3e; --t1:#cdd9e6;
+    --c0:#3b82f6; --c1:#a855f7; --c2:#f59e0b; --c3:#22c55e; --c4:#ec4899; --c5:#14b8a6;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:var(--sans);background:var(--bg);color:var(--ink)}
+  h1{margin:0}
+  .sub{color:var(--muted);margin-top:4px}
+  .wrap{display:flex;gap:20px;padding:20px 24px 70px;flex-wrap:wrap}
+  .stage{flex:1 1 540px;min-width:0;background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:18px}
+  .side{flex:0 0 370px;min-width:0;max-width:100%;position:sticky;top:calc(var(--hh,92px) + 12px);align-self:flex-start}
+  .caption{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px;min-height:110px;margin-bottom:14px}
+  .caption .step{color:var(--accent);font-size:12px;text-transform:uppercase;letter-spacing:.08em;margin-bottom:6px}
+  .caption .text{font-size:15px;line-height:1.55}
+  .verdict{font-size:16px;font-weight:700;margin-top:10px}
+  .verdict.ok{color:var(--ok)} .verdict.bad{color:var(--bad)} .verdict.warn{color:var(--pick)}
+  .controls{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px;align-items:center}
+  button{background:var(--s4);color:var(--ink);border:1px solid var(--s6);border-radius:8px;padding:9px 14px;font-size:14px;cursor:pointer;transition:.15s;font-family:inherit}
+  button:hover:not(:disabled){background:var(--s5)}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  button.primary{background:var(--accent);color:#06121f;border-color:var(--accent);font-weight:600}
+  button.small{padding:5px 9px;font-size:12px}
+  .tabgroup{background:linear-gradient(160deg,var(--s9),var(--s2));border:1px solid var(--border);border-radius:14px;padding:8px;margin-bottom:14px}
+  .algos{display:flex;flex-wrap:wrap;gap:4px;background:rgba(0,0,0,.18);border:1px solid var(--border);border-radius:11px;padding:4px}
+  .algos button{flex:1 1 auto;background:transparent;border:1px solid transparent;border-radius:9px;padding:9px 11px;color:var(--muted);font-weight:600;font-size:13px}
+  .algos button:hover:not(.active){background:rgba(128,160,200,.12);color:var(--ink)}
+  .algos button.active{background:linear-gradient(180deg,#7cbaff,#3f82e6);color:#06152b;border-color:rgba(255,255,255,.22);font-weight:700;box-shadow:0 3px 9px rgba(37,99,235,.35)}
+  .progress{font-size:12px;color:var(--muted);margin-left:auto}
+  .builder{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:14px}
+  .builder h3,.blockTitle{margin:0 0 10px;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--accent);font-weight:700}
+  .blockTitle{color:var(--muted);font-weight:600;font-size:11px}
+  .brow{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
+  input[type=text],input[type=number],select{background:var(--s1);color:var(--ink);border:1px solid var(--s6);border-radius:7px;padding:7px 8px;font-size:14px;font-family:inherit}
+  input[type=number]{width:64px}
+  select{min-width:0;max-width:100%}
+  input[type=range]{accent-color:var(--accent);flex:1;min-width:120px}
+  .hint{font-size:12px;color:var(--muted);margin-top:6px;line-height:1.5}
+  .msg{font-size:12px;color:var(--pick);min-height:16px;margin-top:4px}
+  label.lbl{font-size:13px;color:var(--muted)}
+  table.t{border-collapse:collapse;width:100%;font-size:13px}
+  table.t th,table.t td{border:1px solid var(--border);padding:6px 8px;text-align:center}
+  table.t th{background:var(--s7);color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+  .stats{display:flex;gap:22px;margin-top:16px;flex-wrap:wrap}
+  .stat .big{font-size:24px;font-weight:800}
+  .stat .lab{font-size:11px;color:var(--muted)}
+  .chip{display:inline-flex;align-items:center;justify-content:center;min-width:34px;padding:5px 10px;border-radius:8px;font-weight:700;font-size:13px;color:#fff;background:var(--c0)}
+  .legend{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:14px;font-size:13px;margin-bottom:14px}
+  .legend .row{display:flex;align-items:center;gap:10px;margin:6px 0}
+  .sq{width:18px;height:14px;border-radius:3px;flex:0 0 auto;border:1px solid var(--border)}
+  code,.mono{font-family:var(--mono)}
+  b.ok{color:var(--ok)} b.bad{color:var(--bad)} b.warn{color:var(--pick)}
+  header{position:sticky;top:0;z-index:50;background:var(--bg);border-bottom:1px solid var(--border);padding:clamp(10px,2.2vh,22px) clamp(16px,3vw,28px);
+         display:grid;grid-template-columns:auto 1fr auto;align-items:center;column-gap:14px;row-gap:2px}
+  header a.back{grid-column:1;grid-row:1 / span 2;font-size:13px;color:var(--accent);text-decoration:none;font-weight:600}
+  header h1{grid-column:2;grid-row:1;font-size:clamp(17px,2.5vh,24px)}
+  header .sub{grid-column:2;grid-row:2;font-size:clamp(11px,1.5vh,14px)}
+  .lobj{margin:16px 24px 0;border:1px solid var(--s6);border-left:4px solid var(--accent);border-radius:10px;background:rgba(96,165,250,.08);padding:2px 16px}
+  .lobj summary{cursor:pointer;padding:11px 0;font-weight:700;color:var(--accent);font-size:14px}
+  .lobj summary span{color:var(--muted);font-weight:500;font-size:12px}
+  .lobj ul{margin:4px 0 14px;padding-left:22px;color:var(--t1);font-size:13.5px;line-height:1.7}
+  .fsBtn{grid-column:3;grid-row:1 / span 2;justify-self:end;font-size:clamp(11px,1.5vh,13px);font-weight:600;padding:8px 12px;white-space:nowrap}
+  .fsExit{position:fixed;top:14px;right:16px;z-index:100;display:none;font-size:13px;font-weight:600;padding:8px 12px}
+  .fsRoot:fullscreen{background:var(--bg);overflow:auto;padding:20px}
+  .fsRoot:fullscreen .fsExit{display:inline-flex}
+  .fsRoot:fullscreen .side{top:14px}
+  @media (max-width:820px){ .side{position:static;flex:1 1 100%} .wrap{padding:14px} .lobj{margin:12px 14px 0}
+    header{grid-template-columns:1fr auto} header a.back{grid-column:1;grid-row:auto} header h1,header .sub{grid-column:1 / -1;grid-row:auto} .fsBtn{grid-column:2;grid-row:1} }
+
+  .box{background:var(--s1);border:1px solid var(--border);border-radius:12px;padding:12px 14px}
+  .box h4{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);display:flex;gap:8px;align-items:center;justify-content:space-between}
+  .kv{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px dashed var(--border);font-size:14px}
+  .kv:last-child{border-bottom:0}
+  .kv b{font-family:var(--mono)}
+  .hot{outline:3px solid var(--pick);outline-offset:2px;transition:outline-color .2s}
+  .flash{animation:flash .9s ease}
+  @keyframes flash{0%{background:rgba(246,185,59,.45)}100%{background:transparent}}
+  .pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:700;letter-spacing:.04em;background:var(--s5);color:var(--ink)}
+  .pill.ok{background:var(--ok);color:#fff} .pill.bad{background:var(--bad);color:#fff} .pill.pick{background:var(--pick);color:#fff} .pill.acc{background:var(--accent);color:var(--on-accent,#fff)}
+  .code{font-family:var(--mono);font-size:13px;line-height:1.75;background:var(--s1);border:1px solid var(--border);border-radius:8px;padding:6px 0;overflow-x:auto}
+  .cl{padding:0 12px;white-space:pre;color:var(--t1);border-left:3px solid transparent}
+  .cl.on{background:rgba(96,165,250,.18);border-left-color:var(--accent)}
+  .cl.err{background:rgba(239,68,68,.14);border-left-color:var(--bad)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+  @media (max-width:900px){ .grid2,.grid3{grid-template-columns:1fr} }
+  .muted{color:var(--muted)}
+  .note{font-size:13px;color:var(--muted);line-height:1.55;margin:10px 0 0}
+  table.t td.l,table.t th.l{text-align:left}
+  tr.on td{background:rgba(246,185,59,.18)}
+  .gone{opacity:.35;text-decoration:line-through}
+  .legend .row{display:block;line-height:1.55}
+  .legend .row .pill{margin-right:6px}
+
+  #ring{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+  .slot{width:62px;border:1px solid var(--border);border-radius:10px;padding:6px 4px 4px;text-align:center;background:var(--s1)}
+  .slot .ix{font-size:11px;color:var(--muted);font-family:var(--mono)}
+  .slot .it{height:28px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:16px}
+  .slot.full{background:rgba(96,165,250,.16);border-color:var(--accent)}
+  .slot .ptr{font-size:11px;font-weight:700;min-height:16px} .ptr .i{color:var(--accent)} .ptr .o{color:var(--ok)}
+
+</style>
+<style id="os-theme-vars">
+html[data-theme=light]{
+  --bg:#f4f7fb; --panel:#ffffff; --ink:#16222e; --muted:#566575; --border:#d5deea; --accent:#2563eb;
+  --s1:#eef2f7; --s2:#f1f5fa; --s3:#dce9fb; --s4:#e8eef5; --s5:#d8e2ec; --s6:#c3cdd9;
+  --s7:#e4eaf1; --s8:#e1e9f4; --s9:#eaf0f7; --s10:#e6ecf3; --s11:#dbe6f2; --s12:#e2e9f1; --s13:#cdd8e4;
+  --t1:#2a3744; --t2:#4b5a6b; --t3:#23415f;
+  --ok:#15803d; --bad:#dc2626; --pick:#b45309;
+  color-scheme:light;
+}
+html[data-theme=light] body{background:var(--bg);color:var(--ink)}
+.themeBtn{position:fixed;right:16px;bottom:16px;z-index:120;background:var(--s4,#243446);color:var(--ink,#e7eef7);
+  border:1px solid var(--s6,#33485f);border-radius:999px;padding:9px 15px;font:600 13px/1 var(--sans);
+  cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.32);display:inline-flex;align-items:center;gap:7px;transition:.15s}
+.themeBtn:hover{border-color:var(--accent);transform:translateY(-1px)}
+.themeBtn .ic{font-size:15px;line-height:1}
+</style>
+<link rel="stylesheet" href="os-theme.css">
+</head>
+<body>
+<header>
+  <a class="back" href="index.html">&larr; All visualizations</a>
+  <h1>Bounded Buffer (in / out)</h1>
+  <div class="sub">Week 3 — a circular buffer shared by a producer and a consumer. Step through the demo or press Produce and Consume yourself, and find out why it holds only N − 1 items.</div>
+</header>
+<details open class="lobj"><summary>&#127919; Learning objectives <span>&mdash; what you should be able to do (click to minimize)</span></summary><ul><li>Use <code>in</code> (next free slot) and <code>out</code> (first full slot) to tell when the buffer is <b>empty</b> (<code>in == out</code>) or <b>full</b> (<code>(in + 1) % N == out</code>).</li><li>Compute the number of items: <code>(in − out + N) % N</code>.</li><li>Explain why one slot always stays empty: with only <code>in</code> and <code>out</code>, a full buffer would look the same as an empty one.</li></ul></details>
+<div class="wrap">
+  <div class="stage">
+
+    <p class="blockTitle">Shared buffer, N = <span id="nN">8</span> slots</p>
+    <div id="ring"></div>
+    <div class="stats">
+      <div class="stat"><div class="big" id="vin" style="color:var(--accent)">0</div><div class="lab">in</div></div>
+      <div class="stat"><div class="big" id="vout" style="color:var(--ok)">0</div><div class="lab">out</div></div>
+      <div class="stat"><div class="big" id="vcount">0</div><div class="lab">items = (in − out + N) % N</div></div>
+      <div class="stat"><div class="big" id="vstate">empty</div><div class="lab">state</div></div>
+    </div>
+    <div class="grid2" style="margin-top:14px">
+      <div class="code"><div class="cl">/* producer */</div><div class="cl" id="pc1">while (((in + 1) % N) == out) ;  /* full: wait */</div><div class="cl" id="pc2">buffer[in] = item;</div><div class="cl" id="pc3">in = (in + 1) % N;</div></div>
+      <div class="code"><div class="cl">/* consumer */</div><div class="cl" id="cc1">while (in == out) ;  /* empty: wait */</div><div class="cl" id="cc2">item = buffer[out];</div><div class="cl" id="cc3">out = (out + 1) % N;</div></div>
+    </div>
+  </div>
+  <div class="side">
+
+    <div class="builder">
+      <h3>Try it yourself</h3>
+      <div class="brow"><button class="primary small" onclick="act('P',true)">Produce</button><button class="small" onclick="act('C',true)">Consume</button>
+        <label class="lbl">N</label><select id="selN" onchange="setN(+this.value)"><option>4</option><option>5</option><option>6</option><option selected>8</option><option>10</option></select></div>
+      <div class="hint">Your clicks continue from the step shown. Prev, Next or Reset go back to the demo.</div>
+    </div>
+    <div class="controls">
+      <button id="prevBtn" onclick="prev()">◀ Prev</button>
+      <button id="nextBtn" class="primary" onclick="next()">Next ▶</button>
+      <button id="playBtn" onclick="togglePlay()">▶ Play</button>
+      <button onclick="reset()">↻ Reset</button>
+    </div>
+    <div class="caption">
+      <div class="step" id="stepLabel"></div>
+      <div class="text" id="captionText"></div>
+      <div class="verdict" id="verdict"></div>
+    </div>
+
+  </div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+let STEPS=[], step=0, playing=false, timer=null;
+function show(){ const s=STEPS[step]; $('stepLabel').textContent='Step '+(step+1)+' of '+STEPS.length+(s.label?' · '+s.label:'');
+  $('captionText').innerHTML=s.cap; $('verdict').innerHTML=s.verdict||''; $('verdict').className='verdict '+(s.vc||'ok');
+  draw(s,step); $('prevBtn').disabled=step===0; $('nextBtn').disabled=step===STEPS.length-1; }
+function setSteps(a){ stopPlay(); STEPS=a; step=0; show(); }
+function next(){ if(step<STEPS.length-1){ step++; show(); } else stopPlay(); }
+function prev(){ if(step>0){ step--; show(); } }
+function reset(){ stopPlay(); step=0; show(); }
+function togglePlay(){ if(playing) return stopPlay(); if(step>=STEPS.length-1){ step=0; show(); } playing=true; $('playBtn').textContent='⏸ Pause';
+  timer=setInterval(()=>{ if(step>=STEPS.length-1) stopPlay(); else next(); },2200); }
+function stopPlay(){ playing=false; clearInterval(timer); const b=$('playBtn'); if(b) b.textContent='▶ Play'; }
+document.addEventListener('keydown',e=>{ const tg=(e.target.tagName||'').toLowerCase(); if(tg==='input'||tg==='select'||tg==='textarea') return;
+  if(e.key==='ArrowRight') next(); else if(e.key==='ArrowLeft') prev(); else if(e.key===' '){ e.preventDefault(); togglePlay(); } });
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+
+
+let N=8, extra=[];
+const DEMO=['P','P','P','C','P','P','P','P','P','P','C','C','P','P','C','C','C','C','C','C','C','C'];
+function run(acts){ let inn=0,out=0,buf=Array(N).fill(''),k=0,last=null,blocked=null,made=0;
+  acts.forEach(a=>{ blocked=null;
+    if(a==='P'){ if(((inn+1)%N)===out){ blocked='P'; last='P'; return; } buf[inn]=String.fromCharCode(65+(made++%26)); last='P'; inn=(inn+1)%N; }
+    else { if(inn===out){ blocked='C'; last='C'; return; } last='C'; buf[out]=''; out=(out+1)%N; } });
+  return {inn,out,buf,last,blocked}; }
+function capFor(r){ const c=(r.inn-r.out+N)%N;
+  if(r.blocked==='P') return 'The producer finds <code>(in + 1) % N == out</code>: the buffer is <b>full</b> with '+c+' items, although it has '+N+' slots. It must wait. Why not use the last slot? Then <code>in</code> would move onto <code>out</code>, and <code>in == out</code> would look exactly like an <b>empty</b> buffer.';
+  if(r.blocked==='C') return 'The consumer finds <code>in == out</code>: the buffer is <b>empty</b>, so it must wait.';
+  if(r.last==='P') return 'The producer put an item in slot '+((r.inn-1+N)%N)+' and moved <code>in</code> to '+r.inn+(r.inn===0?' (it wrapped around: % N)':'')+'. Items: '+c+'.';
+  if(r.last==='C') return 'The consumer took the item from slot '+((r.out-1+N)%N)+' and moved <code>out</code> to '+r.out+(r.out===0?' (it wrapped around)':'')+'. Items: '+c+'.';
+  return 'The buffer is empty: <code>in == out == 0</code>. The producer writes at <code>in</code>, the consumer reads at <code>out</code>; both move forward and wrap around with <code>% N</code>.'; }
+function build(){ const a=[{acts:[]}]; for(let i=1;i<=DEMO.length;i++) a.push({acts:DEMO.slice(0,i)}); a.forEach(s=>{ const r=run(s.acts); s.cap=capFor(r); if(r.blocked==='P'){ s.verdict='Full at N − 1 = '+(N-1)+' items'; s.vc='warn'; } }); return a; }
+function act(k){ extra.push(k); draw(STEPS[step]); }
+function setN(n){ N=n; $('nN').textContent=n; extra=[]; setSteps(build()); }
+const _show=show; show=function(){ extra=[]; _show(); };
+function draw(s){ const acts=s.acts.concat(extra), r=run(acts), c=(r.inn-r.out+N)%N;
+  $('ring').innerHTML=r.buf.map((v,i)=>'<div class="slot'+(v?' full':'')+'"><div class="ix">['+i+']</div><div class="it">'+(v||'')+'</div><div class="ptr">'+(i===r.inn?'<span class="i">in</span> ':'')+(i===r.out?'<span class="o">out</span>':'')+'</div></div>').join('');
+  $('vin').textContent=r.inn; $('vout').textContent=r.out; $('vcount').textContent=c;
+  const full=((r.inn+1)%N)===r.out, empty=r.inn===r.out; $('vstate').textContent=full?'full':empty?'empty':'partly';
+  $('vstate').style.color=full?'var(--pick)':empty?'var(--muted)':'var(--ink)';
+  ['pc1','pc2','pc3','cc1','cc2','cc3'].forEach(id=>$(id).className='cl');
+  if(r.last==='P') (r.blocked?['pc1']:['pc2','pc3']).forEach(id=>$(id).className='cl '+(r.blocked?'err':'on'));
+  if(r.last==='C') (r.blocked?['cc1']:['cc2','cc3']).forEach(id=>$(id).className='cl '+(r.blocked?'err':'on'));
+  if(extra.length){ $('captionText').innerHTML='<b>Your move.</b> '+capFor(r); $('verdict').innerHTML=''; }
+}
+setSteps(build());
+
+</script>
+<script>(function(){function h(){var el=document.querySelector("header");document.documentElement.style.setProperty("--hh",(el?el.offsetHeight:92)+"px");}window.addEventListener("resize",h);h();})();</script>
+<script>(function(){
+  var wrap=document.querySelector('[data-fs-root]')||document.querySelector('.wrap'); if(!wrap) return; wrap.classList.add('fsRoot');
+  var header=document.querySelector('header'); if(!header) return;
+  function reqFs(el){ (el.requestFullscreen||el.webkitRequestFullscreen||function(){}).call(el); }
+  function exitFs(){ (document.exitFullscreen||document.webkitExitFullscreen||function(){}).call(document); }
+  function fsEl(){ return document.fullscreenElement||document.webkitFullscreenElement||null; }
+  var enter=document.createElement('button');
+  enter.className='fsBtn'; enter.type='button';
+  enter.innerHTML='<span class="fsIcon">⛶ </span><span class="fsTxt">Full screen</span>';
+  enter.addEventListener('click',function(){ fsEl()===wrap?exitFs():reqFs(wrap); });
+  header.appendChild(enter);
+  var exit=document.createElement('button');
+  exit.className='fsExit'; exit.type='button';
+  exit.innerHTML='✕ Exit full screen';
+  exit.addEventListener('click',exitFs);
+  wrap.appendChild(exit);
+  function sync(){ var t=enter.querySelector('.fsTxt'); if(t) t.textContent=(fsEl()===wrap)?'Exit full screen':'Full screen'; }
+  document.addEventListener('fullscreenchange',sync);
+  document.addEventListener('webkitfullscreenchange',sync);
+})();</script>
+<script>(function(){
+  var KEY='os-theme', root=document.documentElement;
+  function cur(){ return root.getAttribute('data-theme')==='light'?'light':'dark'; }
+  function apply(t){ if(t==='light') root.setAttribute('data-theme','light'); else root.removeAttribute('data-theme'); }
+  var btn=document.createElement('button');
+  btn.className='themeBtn'; btn.type='button'; btn.title='Toggle light / dark';
+  document.body.appendChild(btn);
+  function render(){ btn.innerHTML = cur()==='light' ? '<span class="ic">☾</span><span>Dark</span>' : '<span class="ic">☀</span><span>Light</span>'; }
+  render();
+  btn.addEventListener('click',function(){ var t=cur()==='light'?'dark':'light'; apply(t); try{localStorage.setItem(KEY,t);}catch(e){} render(); window.dispatchEvent(new Event('themechange')); });
+})();</script>
+<script src="viz-nav.js"></script>
+<script src="viz-nav.js"></script>
+</body>
+</html>
