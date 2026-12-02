@@ -1891,6 +1891,12 @@ def _student_file(username, lab, rel):
         return None, "Not a file inside this lab folder."
     if not real.is_file():
         return None, "Not a regular file."
+    return _file_payload(real, rel)
+
+
+def _file_payload(real, rel):
+    """What a viewer shows of one regular file, already checked to be one the instructor may see: a picture, the text
+    (up to _TEXT_LIMIT), or only that it is binary. Returns (data, error)."""
     size = real.stat().st_size
     kind = _IMAGE_TYPES.get(real.suffix.lower())
     try:
@@ -2739,6 +2745,141 @@ def _exam_target_user(common):
     if not common.USER_RE.match(user) or user not in _USER_TO_SID:
         return None
     return user
+
+
+_EXAM_TREE_MAX = 3000   # entries listed in one view; an exam folder holds a few dozen
+_EXAM_TREE_DEPTH = 8
+
+
+def _exam_tree(root):
+    """A student's exam folder as a tree, nothing followed: a symbolic link is listed with what it stores, hidden files are
+    listed (the paper's decoys are hidden files), and each entry has its inode and link count, so hard links show.
+    Returns (tree, cut short?)."""
+    import stat as stat_
+    seen = [0]
+
+    def walk(path, rel, depth):
+        try:
+            with os.scandir(path) as it:
+                entries = sorted(it, key=lambda e: (not e.is_dir(follow_symlinks=False), e.name.lower()))
+        except OSError:
+            return []
+        out = []
+        for e in entries:
+            if seen[0] >= _EXAM_TREE_MAX:
+                break
+            seen[0] += 1
+            try:
+                s = e.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            r = rel + "/" + e.name if rel else e.name
+            node = {"name": e.name, "path": r, "inode": s.st_ino, "links": s.st_nlink, "size": s.st_size,
+                    "mtime": int(s.st_mtime), "mode": stat_.filemode(s.st_mode)}
+            if stat_.S_ISLNK(s.st_mode):
+                try:
+                    node["target"] = os.readlink(e.path)
+                except OSError:
+                    node["target"] = "?"
+                node.update(type="link", broken=not os.path.exists(e.path))
+            elif stat_.S_ISDIR(s.st_mode):
+                node.update(type="dir", children=walk(e.path, r, depth + 1) if depth < _EXAM_TREE_DEPTH else [])
+            else:
+                node["type"] = "file" if stat_.S_ISREG(s.st_mode) else "other"
+            out.append(node)
+        return out
+    tree = walk(str(root), "", 0)
+    return tree, seen[0] >= _EXAM_TREE_MAX
+
+
+def _exam_files_root(common, cfg, user, source):
+    """(root, base, label, has a snapshot) for the board's Files view: by default the copy report.csv marks (the latest
+    snapshot, else the live folder); source=live the live folder. The view never leaves `base`: the student's home for
+    the live folder, the student's collect folder for a snapshot."""
+    live = _exam_folder(cfg, user)
+    snap, label = _exam_snapshot(common, cfg, user)
+    has_snap = snap != live
+    if has_snap and source != "live":
+        return snap, common.var_dir() / cfg["id"] / "collect" / user, label, True
+    return live, Path(os.path.expanduser("~" + user)), "live folder", has_snap
+
+
+def _inside(base, path):
+    """The real path of `path` when it exists and stays inside `base` (links followed), else None."""
+    try:
+        b, p = Path(base).resolve(strict=True), Path(path).resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None
+    return p if (p == b or b in p.parents) else None
+
+
+def _exam_task_paths(cfg, midterm, user, parts, known):
+    """For each task, the paths of the exam folder its text names in `code`, so the board opens them from the checks.
+    A bare file name the folder has elsewhere in the part (a file that was moved) is matched by its name."""
+    import re as re_
+    try:
+        pap = midterm.paper(user, parts, cfg["folder"])
+    except (OSError, midterm.eb.BankError):
+        return {}
+    folders = {p.id: p.folder for p in midterm.PARTS}
+    out = {}
+    for part in pap.get("parts", []):
+        pre = folders.get(part["id"], part["id"].lower())
+        for t in part.get("tasks", []):
+            found = []
+            for tok in re_.findall(r"`([^`]+)`", t.get("text", "")):
+                tok = tok.strip().rstrip("/")
+                hits = [c for c in (tok, pre + "/" + tok) if c in known]
+                if not hits and "." in tok and "/" not in tok:
+                    hits = [k for k in known if k.startswith(pre + "/") and k.rsplit("/", 1)[-1] == tok]
+                found += [h for h in hits if h not in found]
+            out[t["id"]] = found
+    return out
+
+
+@app.route("/api/admin/exam/files")
+@admin_required
+def route_admin_exam_files():
+    """The instructor's view of one student's exam folder: the tree, or one file with ?path=. Read-only, and never outside
+    that folder: a link that points out of it is listed with its target but not opened."""
+    common, midterm = _exam_modules()
+    cfg = common.load_config() if common else None
+    if not cfg:
+        return jsonify({"error": "No exam is set up."}), 404
+    user = _exam_target_user(common)
+    if not user:
+        return jsonify({"error": "Unknown student."}), 404
+    root, base, label, has_snap = _exam_files_root(common, cfg, user, request.args.get("source", ""))
+    root_real = _inside(base, root)
+    if root_real is None or not root_real.is_dir():
+        return jsonify({"error": "There is no exam folder for %s (yet)." % user, "source": label, "snapshot": has_snap}), 404
+    rel = request.args.get("path", "")
+    if rel:
+        if rel.startswith(("/", "\\")) or ".." in Path(rel).parts:
+            return jsonify({"error": "Not a path inside the exam folder."}), 400
+        real = _inside(root_real, root_real / rel)
+        if real is None:
+            return jsonify({"error": "Not there, or it points outside the exam folder."}), 404
+        if not real.is_file():
+            return jsonify({"error": "Not a regular file."}), 400
+        data, problem = _file_payload(real, rel)
+        if problem:
+            return jsonify({"error": problem}), 404
+        data["source"] = label
+        if (root_real / rel).is_symlink():
+            data["via"] = os.readlink(str(root_real / rel))
+        return jsonify(data)
+    tree, cut = _exam_tree(root_real)
+    known = {}
+
+    def index(nodes):
+        for n in nodes:
+            known[n["path"]] = n["type"]
+            index(n.get("children", []))
+    index(tree)
+    parts = _exam_student_parts(cfg, midterm, user, _exam_parts(cfg, midterm))
+    return jsonify({"user": user, "source": label, "snapshot": has_snap, "root": cfg.get("folder", "midterm"),
+                    "tree": tree, "truncated": cut, "tasks": _exam_task_paths(cfg, midterm, user, parts, known)})
 
 
 @app.route("/api/admin/exam/replay")

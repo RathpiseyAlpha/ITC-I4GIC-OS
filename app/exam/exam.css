@@ -177,8 +177,24 @@ code { font-family: var(--font-mono); font-size: 0.92em; color: var(--green-dim)
 .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
 .sw.away { background: var(--yellow); } .sw.panel { background: var(--cyan); } .sw.paste { background: var(--red); } .sw.conn { background: var(--gray); }
 .replay-grid { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 12px; min-height: 480px; }
+/* the student's exam folder on the board: tree on the left, the file on the right */
+.files-wrap { display: grid; gap: 8px; }
+.files-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 12px; }
+.files-grid > .tbl-wrap { max-height: 480px; min-height: 160px; }
+.tbl-files td { padding: 5px 10px; white-space: nowrap; cursor: pointer; }
+.tbl-files tr:hover td { background: var(--raised); }
+.tbl-files tr.sel td { background: var(--wash-cyan); }
+.tbl-files tr.f-hidden td:first-child { color: var(--gray); font-style: italic; }
+.f-note { padding: 10px 12px; color: var(--comment); }
+.f-head { position: sticky; top: 0; padding: 8px 12px; background: var(--raised); border-bottom: 1px solid var(--border); font-size: 13.5px; overflow-wrap: anywhere; }
+.f-body { padding: 8px 0; font: 13.5px/1.55 var(--font-mono); white-space: pre; counter-reset: ln; }
+.f-body .ln { display: block; padding-right: 12px; }
+.f-body .ln::before { counter-increment: ln; content: counter(ln); display: inline-block; width: 3em; margin-right: 12px; text-align: right; color: var(--comment); user-select: none; }
+.f-body img { max-width: 100%; display: block; margin: 0 12px; }
+#r-checks tr[data-task] { cursor: pointer; }
+#r-checks tr[data-task]:hover td { background: var(--raised); }
 #replay-term { height: 520px; overflow: auto; background: var(--term-bg); border: 1px solid var(--border); border-radius: var(--r-window); padding: 6px; }
-@media (max-width: 1100px) { .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .replay-grid { grid-template-columns: 1fr; } }
+@media (max-width: 1100px) { .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .replay-grid, .files-grid { grid-template-columns: 1fr; } }
 
 /* control panel tabs (exam board) */
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); overflow-x: auto; }
