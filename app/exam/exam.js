@@ -74,6 +74,7 @@
             body: opts.body ? JSON.stringify(opts.body) : undefined, signal: ctl ? ctl.signal : undefined })
             .then(function (r) {
                 clearTimeout(timer);
+                if (opts.raw) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }
                 return r.json().catch(function () { return {}; }).then(function (data) {
                     if (!r.ok) { var e = new Error(data.error || ('HTTP ' + r.status)); e.status = r.status; throw e; }
                     return data;
@@ -263,7 +264,18 @@
         $('done-dialog').classList.add('hidden');
         var head = state.finished && state.phase === 'open' ? 'You have finished' : 'Time is up';
         if (doneByMe && state.phase === 'open') schedulePoll(15000);   // so a "let continue" from the instructor is noticed
-        if (state.exam.mock) { screen('bash — exam room', '<p class="title">' + mockBadge(state.exam) + head + '</p>' + mockResult(state.result)); return; }
+        if (state.exam.mock) {
+            var title = '<p class="title">' + mockBadge(state.exam) + head + '</p>';
+            if ($('mock-res') && !$('screen').classList.contains('hidden')) {
+                $('mock-title').innerHTML = title;
+                $('mock-res').innerHTML = mockResult(state.result);
+            } else {
+                stopReview();
+                screen('bash — exam room', '<div id="mock-title">' + title + '</div><div id="mock-res">' + mockResult(state.result) + '</div><div id="review"></div>');
+            }
+            if (state.result) startReview();
+            return;
+        }
         screen('bash — exam room', '<p class="title">' + head + '</p><p>Your terminal is closed. The files in <code>~/' +
             esc(state.exam.folder) + '/</code> are collected by the instructor; you do not need to do anything else.</p>' +
             '<p class="muted"># you can close this window.</p><p><a class="btn btn-tool" href="index.html#browse">← menu</a></p>');
@@ -283,7 +295,7 @@
             h += '<h2 class="mock-part"><span>Part ' + esc(part.id) + ', ' + esc(part.title.toLowerCase()) + '</span><span class="m">' +
                 esc(part.lab) + ' · ' + esc(part.points) + ' / ' + esc(part.of) + '</span></h2><ol class="mock-tasks">';
             part.tasks.forEach(function (t) {
-                h += '<li class="' + (t.ok ? 'st-ok' : 'st-bad') + '"><span class="tid">' + (t.ok ? '✅' : '❌') + ' ' + esc(t.id) + '</span><span>' +
+                h += '<li class="' + (t.ok ? 'st-ok' : 'st-bad') + '" data-task="' + esc(t.id) + '" title="show the file of ' + esc(t.id) + ' below"><span class="tid">' + (t.ok ? '✅' : '❌') + ' ' + esc(t.id) + '</span><span>' +
                     rich(t.text) + (t.ok || !t.why ? '' : '<br><span class="mock-why">✗ ' + esc(t.why) + '</span>') +
                     (t.ok || !t.want ? '' : '<br><span class="mock-want">expected: ' + esc(t.want) + '</span>') +
                     '</span><span class="tm">' + (t.ok ? esc(t.marks) : '0') + '/' + esc(t.marks) + '</span></li>';
@@ -291,8 +303,143 @@
             h += '</ol>';
         });
         h += '<p class="muted"># mock test: this does not count for your grade.' + (r.final ? '' : ' The result is final when the instructor closes the mock.') + '</p>';
-        return '<div class="mock-result">' + h + '</div>' + menu;
+        return '<div class="mock-result">' + h + '</div>';
     }
+
+    // ── After a mock: the student's own files and terminal recording, read-only ──────────────────────────────────
+    // The server shows them only for a mock, only to that student, and only once the mock is over for them.
+    var review = null;   // {files: FilesView, p: the player}
+    function stopReview() {
+        if (review && review.p) { review.p.playing = false; cancelAnimationFrame(review.p.raf); try { review.p.term.dispose(); } catch (e) {} }
+        if (review) review.files.clear();
+        review = null;
+    }
+    function startReview() {
+        if (review || !$('review') || !window.FilesView) return;
+        $('review').innerHTML = '<div class="review" id="rv">' +
+            '<h2><span>Your files</span><span class="m" id="rv-src"></span></h2>' +
+            '<div class="row"><span class="muted"># read-only. A click on a folder opens or closes it; a click on a task above opens its file.</span>' +
+            '<span style="flex:1"></span><span class="chips" id="rv-sources"></span></div>' +
+            '<div class="files-grid"><div class="tbl-wrap" id="rv-tree"></div>' +
+            '<div class="tbl-wrap f-view"><div class="f-head" id="rv-head"></div><div class="f-body" id="rv-body"></div></div></div>' +
+            '<h2><span>Your terminal</span><span class="m" id="rv-pos"></span></h2>' +
+            '<div class="row rv-ctl"><button class="btn btn-tool" type="button" id="rv-play">▶ Play</button>' +
+            '<input type="range" id="rv-seek" min="0" max="1000" value="1000" aria-label="Position in the recording">' +
+            '<span class="chips" id="rv-speed"><button class="chip" type="button" data-s="1" aria-pressed="false">1×</button>' +
+            '<button class="chip" type="button" data-s="4" aria-pressed="true">4×</button><button class="chip" type="button" data-s="16" aria-pressed="false">16×</button></span></div>' +
+            '<div id="rv-term" class="rv-term"><p class="f-note"># loading the recording…</p></div>' +
+            '<p class="muted"># the recording starts at the end, with everything you typed above it; scroll in it, or press Play to watch it again (idle time is skipped).</p>' +
+            '<p><a class="btn btn-tool" href="index.html#browse">← menu</a></p></div>';
+        var card = document.querySelector('#screen .card-screen');
+        if (card) card.classList.add('wide');
+        var mine = review = {
+            files: new window.FilesView({
+                api: api, tree: $('rv-tree'), head: $('rv-head'), body: $('rv-body'), src: $('rv-src'), sources: $('rv-sources'), wrap: $('rv'),
+                hint: '# click a file, or a task above', url: function () { return '/api/exam/my/files'; },
+                label: function (r) { return '~/' + r.root + ' · ' + (r.snapshot ? r.source.replace(/^snapshot /, 'as marked, ') : r.source); }
+            }), p: null
+        };
+        review.files.show(state.me.user);
+        api('/api/exam/my/record').then(function (r) {
+            if (review !== mine) return;
+            if (!r.casts || !r.casts.length) { $('rv-term').innerHTML = '<p class="f-note"># no recording.</p>'; return; }
+            return Promise.all(r.casts.map(function (c) { return api('/api/exam/my/cast?name=' + encodeURIComponent(c.name), { raw: true }); }))
+                .then(function (texts) { if (review === mine) buildPlayer(texts); });
+        }).catch(function (err) { if (review === mine) $('rv-term').innerHTML = '<p class="f-note"># ' + esc(err.message) + '</p>'; });
+    }
+    function parseCast(text) {
+        var lines = text.split('\n'), head = null, out = [];
+        for (var i = 0; i < lines.length; i++) {
+            if (!lines[i]) continue;
+            var v; try { v = JSON.parse(lines[i]); } catch (e) { continue; }
+            if (!head) { head = v; out.push([v.timestamp, 'r', (v.width || 80) + 'x' + (v.height || 24)]); continue; }
+            if (Array.isArray(v) && (v[1] === 'o' || v[1] === 'r')) out.push([head.timestamp + v[0], v[1], v[2]]);
+        }
+        return out;
+    }
+    function buildPlayer(texts) {
+        var frames = [];
+        texts.forEach(function (t) { frames = frames.concat(parseCast(t)); });
+        frames.sort(function (a, b) { return a[0] - b[0]; });
+        if (!frames.length) { $('rv-term').innerHTML = '<p class="f-note"># no recording.</p>'; return; }
+        $('rv-term').innerHTML = '';
+        var p = review.p = { frames: frames, first: frames[0][0], last: frames[frames.length - 1][0], pos: 0, idx: 0, playing: false, speed: 4, raf: 0, tick: 0,
+            term: new window.Terminal({ fontFamily: '"Fira Code", monospace', fontSize: 14, lineHeight: 1.2, disableStdin: true, cursorBlink: false, scrollback: 5000,
+                theme: { background: '#0d1117', foreground: '#c9d1d9', cursor: '#00ff41' } }) };
+        if (p.last <= p.first) p.last = p.first + 1;
+        p.term.open($('rv-term'));
+        seekRec(p.last);
+    }
+    function writeFrames(p, until) {
+        var buf = '', f = p.frames;
+        for (; p.idx < f.length && f[p.idx][0] <= until; p.idx++) {
+            if (f[p.idx][1] === 'o') buf += f[p.idx][2];
+            else { if (buf) { p.term.write(buf); buf = ''; } var s = f[p.idx][2].split('x'); p.term.resize(+s[0] || 80, +s[1] || 24); }
+        }
+        if (buf) p.term.write(buf);
+    }
+    function seekRec(t) {
+        var p = review && review.p;
+        if (!p) return;
+        p.pos = Math.max(p.first, Math.min(p.last, t));
+        p.term.reset();
+        p.idx = 0;
+        writeFrames(p, p.pos);
+        drawRec();
+    }
+    function recTime(sec) { sec = Math.max(0, Math.round(sec)); var m = Math.floor(sec / 60), s = sec % 60; return m + ':' + (s < 10 ? '0' : '') + s; }
+    function drawRec() {
+        var p = review && review.p;
+        if (!p) return;
+        $('rv-seek').value = Math.round((p.pos - p.first) / (p.last - p.first) * 1000);
+        $('rv-pos').textContent = new Date(p.pos * 1000).toLocaleTimeString('en-GB', { timeZone: 'Asia/Phnom_Penh', hour12: false }) +
+            ' · ' + recTime(p.pos - p.first) + ' of ' + recTime(p.last - p.first);
+        $('rv-play').textContent = p.playing ? '❚❚ Pause' : '▶ Play';
+    }
+    function playRec(on) {
+        var p = review && review.p;
+        if (!p) return;
+        cancelAnimationFrame(p.raf);
+        p.playing = on;
+        if (on) {
+            if (p.pos >= p.last) seekRec(p.first);
+            p.tick = performance.now();
+            p.raf = requestAnimationFrame(stepRec);
+        }
+        drawRec();
+    }
+    function stepRec(now) {
+        var p = review && review.p;
+        if (!p || !p.playing) return;
+        var f = p.frames;
+        if (p.idx < f.length && f[p.idx][0] - p.pos > 2) p.pos = f[p.idx][0] - 0.5;   // skip idle time
+        p.pos += (now - p.tick) / 1000 * p.speed;
+        p.tick = now;
+        writeFrames(p, p.pos);
+        if (p.pos >= p.last) { p.pos = p.last; p.playing = false; }
+        drawRec();
+        if (p.playing) p.raf = requestAnimationFrame(stepRec);
+    }
+    $('screen-body').addEventListener('click', function (e) {
+        if (!review) return;
+        if (e.target.closest('#rv-play')) { playRec(!(review.p && review.p.playing)); return; }
+        var sp = e.target.closest('#rv-speed [data-s]');
+        if (sp) {
+            if (review.p) review.p.speed = +sp.getAttribute('data-s');
+            $('rv-speed').querySelectorAll('[data-s]').forEach(function (b) { b.setAttribute('aria-pressed', String(b === sp)); });
+            return;
+        }
+        var li = e.target.closest('.mock-result li[data-task]');
+        if (!li || !state || !state.result) return;
+        var id = li.getAttribute('data-task'), t = null;
+        state.result.parts.forEach(function (part) { part.tasks.forEach(function (x) { if (x.id === id) t = x; }); });
+        if (t) review.files.showTask(id, t.ok ? '' : t.why, t.ok ? '' : t.want);
+    });
+    $('screen-body').addEventListener('input', function (e) {
+        if (e.target.id !== 'rv-seek' || !review || !review.p) return;
+        playRec(false);
+        seekRec(review.p.first + e.target.value / 1000 * (review.p.last - review.p.first));
+    });
 
     // ── State polling (also keeps the login session alive) ──
     function schedulePoll(ms) {

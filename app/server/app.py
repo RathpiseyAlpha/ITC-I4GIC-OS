@@ -2838,18 +2838,10 @@ def _exam_task_paths(cfg, midterm, user, parts, known):
     return out
 
 
-@app.route("/api/admin/exam/files")
-@admin_required
-def route_admin_exam_files():
-    """The instructor's view of one student's exam folder: the tree, or one file with ?path=. Read-only, and never outside
-    that folder: a link that points out of it is listed with its target but not opened."""
-    common, midterm = _exam_modules()
-    cfg = common.load_config() if common else None
-    if not cfg:
-        return jsonify({"error": "No exam is set up."}), 404
-    user = _exam_target_user(common)
-    if not user:
-        return jsonify({"error": "Unknown student."}), 404
+def _exam_files_reply(common, midterm, cfg, user):
+    """The Files view of one student's exam folder (the board's, and a student's own after a mock): the tree, or one file
+    with ?path=, from the marked copy (or ?source=live, the live folder). Read-only, and never outside that folder: a link
+    that points out of it is listed with its target but not opened."""
     root, base, label, has_snap = _exam_files_root(common, cfg, user, request.args.get("source", ""))
     root_real = _inside(base, root)
     if root_real is None or not root_real.is_dir():
@@ -2870,7 +2862,7 @@ def route_admin_exam_files():
         if (root_real / rel).is_symlink():
             data["via"] = os.readlink(str(root_real / rel))
         return jsonify(data)
-    tree, cut = _exam_tree(root_real)
+    tree, cut_short = _exam_tree(root_real)
     known = {}
 
     def index(nodes):
@@ -2880,7 +2872,102 @@ def route_admin_exam_files():
     index(tree)
     parts = _exam_student_parts(cfg, midterm, user, _exam_parts(cfg, midterm))
     return jsonify({"user": user, "source": label, "snapshot": has_snap, "root": cfg.get("folder", "midterm"),
-                    "tree": tree, "truncated": cut, "tasks": _exam_task_paths(cfg, midterm, user, parts, known)})
+                    "tree": tree, "truncated": cut_short, "tasks": _exam_task_paths(cfg, midterm, user, parts, known)})
+
+
+def _exam_casts(common, user):
+    """The terminal recordings of one student, oldest first."""
+    casts = []
+    try:
+        for p in sorted(common.rec_dir(user).iterdir()):
+            if common.CAST_RE.match(p.name):
+                casts.append({"name": p.name, "size": p.stat().st_size, "start": int(p.name.split(".")[0].split("-")[0])})
+    except OSError:
+        pass
+    return casts
+
+
+def _exam_cast_reply(common, user, name):
+    """One recording of one student, as asciicast text (up to 25 MB)."""
+    if not common.CAST_RE.match(name):
+        return jsonify({"error": "Unknown recording."}), 404
+    try:
+        with open(common.rec_dir(user) / name, "rb") as f:
+            data = f.read(25 * 1024 * 1024)
+    except OSError:
+        return jsonify({"error": "Unknown recording."}), 404
+    return app.response_class(data, mimetype="application/x-asciicast")
+
+
+def _exam_review_user(common, cfg):
+    """(user, refusal) for a student's own review of a mock: their files and their terminal recording, read-only. Only for
+    a mock, only the logged-in student's own work, and only once the mock is over for them (ended, closed, or they pressed
+    "I'm finished"), the same rule as the result. The midterm never shows it."""
+    user = request._session["username"]  # type: ignore
+    if not cfg.get("mock") or user not in _USER_TO_SID:
+        return None, (jsonify({"error": "There is nothing to review."}), 404)
+    if not _exam_seb(cfg, common):
+        return None, (jsonify({"error": "Open this page in Safe Exam Browser."}), 403)
+    state = common.load_state(cfg)
+    if state["phase"] not in ("ended", "closed") and not common.current_lock(user, cfg, state).get("finished"):
+        return None, (jsonify({"error": "Your files and your recording are shown once the mock is over for you."}), 403)
+    return user, None
+
+
+@app.route("/api/admin/exam/files")
+@admin_required
+def route_admin_exam_files():
+    """The instructor's view of one student's exam folder (see _exam_files_reply)."""
+    common, midterm = _exam_modules()
+    cfg = common.load_config() if common else None
+    if not cfg:
+        return jsonify({"error": "No exam is set up."}), 404
+    user = _exam_target_user(common)
+    if not user:
+        return jsonify({"error": "Unknown student."}), 404
+    return _exam_files_reply(common, midterm, cfg, user)
+
+
+@app.route("/api/exam/my/files")
+@auth_required
+def route_exam_my_files():
+    """A student's own exam folder after a mock (see _exam_review_user)."""
+    common, midterm = _exam_modules()
+    cfg = common.load_config() if common else None
+    if not cfg:
+        return jsonify({"error": "No exam is set up."}), 404
+    user, refused = _exam_review_user(common, cfg)
+    if refused:
+        return refused
+    return _exam_files_reply(common, midterm, cfg, user)
+
+
+@app.route("/api/exam/my/record")
+@auth_required
+def route_exam_my_record():
+    """The list of a student's own terminal recordings after a mock."""
+    common, _midterm = _exam_modules()
+    cfg = common.load_config() if common else None
+    if not cfg:
+        return jsonify({"error": "No exam is set up."}), 404
+    user, refused = _exam_review_user(common, cfg)
+    if refused:
+        return refused
+    return jsonify({"casts": _exam_casts(common, user)})
+
+
+@app.route("/api/exam/my/cast")
+@auth_required
+def route_exam_my_cast():
+    """One of a student's own terminal recordings after a mock."""
+    common, _midterm = _exam_modules()
+    cfg = common.load_config() if common else None
+    if not cfg:
+        return jsonify({"error": "No exam is set up."}), 404
+    user, refused = _exam_review_user(common, cfg)
+    if refused:
+        return refused
+    return _exam_cast_reply(common, user, request.args.get("name", ""))
 
 
 @app.route("/api/admin/exam/replay")
@@ -2894,13 +2981,7 @@ def route_admin_exam_replay():
     if not user:
         return jsonify({"error": "Unknown student."}), 404
     folder = common.rec_dir(user)
-    casts = []
-    try:
-        for p in sorted(folder.iterdir()):
-            if common.CAST_RE.match(p.name):
-                casts.append({"name": p.name, "size": p.stat().st_size, "start": int(p.name.split(".")[0].split("-")[0])})
-    except OSError:
-        pass
+    casts = _exam_casts(common, user)
     sid = _USER_TO_SID[user]
     state = common.load_state(cfg)
     status = common.read_json(folder / "status.json", {}) or {}
@@ -2918,16 +2999,9 @@ def route_admin_exam_cast():
     if not common:
         return jsonify({"error": "No exam is set up."}), 404
     user = _exam_target_user(common)
-    name = request.args.get("name", "")
-    if not user or not common.CAST_RE.match(name):
+    if not user:
         return jsonify({"error": "Unknown recording."}), 404
-    path = common.rec_dir(user) / name
-    try:
-        with open(path, "rb") as f:
-            data = f.read(25 * 1024 * 1024)
-    except OSError:
-        return jsonify({"error": "Unknown recording."}), 404
-    return app.response_class(data, mimetype="application/x-asciicast")
+    return _exam_cast_reply(common, user, request.args.get("name", ""))
 
 
 # ── Exam control panel (instructor board tabs) ────────────────

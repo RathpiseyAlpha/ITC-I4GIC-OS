@@ -224,8 +224,7 @@
         $('r-events').innerHTML = '';
         $('r-checks').innerHTML = '';
         $('r-flag').innerHTML = '';
-        files = null;
-        loadFiles(user, '');
+        files.show(user);
         $('timeline').querySelectorAll('.mk').forEach(function (m) { m.remove(); });
         $('cmd').textContent = 'exam replay ' + user;
         api('/api/admin/exam/replay?user=' + encodeURIComponent(user)).then(function (r) {
@@ -235,118 +234,15 @@
         }).catch(function (err) { $('r-who').textContent = 'error: ' + err.message; });
     }
 
-    // ── Files: one student's exam folder, read-only ──────────────────────────────────────────────────────────────
-    var files = null;   // {user, source, r (the tree response), byPath, closed, open}
-    function fsize(n) { n = n || 0; return n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB'; }
-    function filesUrl(path) {
-        return '/api/admin/exam/files?user=' + encodeURIComponent(files.user) + (files.source ? '&source=' + encodeURIComponent(files.source) : '') +
-            (path ? '&path=' + encodeURIComponent(path) : '');
-    }
-    function loadFiles(user, source) {
-        var closed = files && files.user === user ? files.closed : {}, open = files && files.user === user ? files.open : null;
-        files = { user: user, source: source || '', r: null, byPath: {}, closed: closed, open: null };
-        $('f-tree').innerHTML = '<p class="f-note"># reading the folder…</p>';
-        $('f-head').innerHTML = '<span class="muted"># click a file, or a task in the checks</span>';
-        $('f-body').innerHTML = '';
-        api(filesUrl('')).then(function (r) {
-            if (!files || files.user !== user) return;
-            files.r = r;
-            (function index(ns) { ns.forEach(function (n) { files.byPath[n.path] = n; if (n.children) index(n.children); }); })(r.tree || []);
-            drawSources();
-            drawTree();
-            if (open && files.byPath[open]) openFile(open);
-        }).catch(function (err) {
-            if (!files || files.user !== user) return;
-            drawSources();
-            $('f-tree').innerHTML = '<p class="f-note"># ' + esc(err.message) + '</p>';
-        });
-    }
-    function drawSources() {
-        var r = files.r;
-        $('f-src').textContent = r ? '~' + files.user + '/' + r.root + ' · ' + r.source : '';
-        $('f-sources').innerHTML = r && r.snapshot ?
-            '<button class="chip" type="button" data-src="" aria-pressed="' + (files.source !== 'live') + '">marked copy</button>' +
-            '<button class="chip" type="button" data-src="live" aria-pressed="' + (files.source === 'live') + '">live folder</button>' : '';
-    }
-    function drawTree() {
-        var r = files.r, rows = '';
-        (function walk(ns, depth) {
-            ns.forEach(function (n) {
-                var cls = (n.name.charAt(0) === '.' ? 'f-hidden' : '') + (files.open === n.path ? ' sel' : '');
-                var icon = n.type === 'dir' ? (files.closed[n.path] ? '▸ ' : '▾ ') + '<i class="ico">📁</i>' : '<i class="ico">' + (n.type === 'link' ? '🔗' : '📄') + '</i>';
-                var name = esc(n.name) + (n.type === 'dir' ? '/' : '');
-                if (n.type === 'link') name += ' <span class="' + (n.broken ? 'st-bad' : 'muted') + '">→ ' + esc(n.target) + (n.broken ? ' (broken)' : '') + '</span>';
-                var hard = n.type === 'file' && n.links > 1;
-                rows += '<tr class="' + cls + '" data-fpath="' + esc(n.path) + '"><td style="padding-left:' + (10 + depth * 18) + 'px">' + icon + ' ' + name + '</td>' +
-                    '<td class="num">' + (n.type === 'dir' ? '' : fsize(n.size)) + '</td>' +
-                    '<td class="num">' + esc(n.inode) + '</td>' +
-                    '<td class="num' + (hard ? ' st-partial' : '') + '"' + (hard ? ' title="a hard link: ' + n.links + ' names share this inode"' : '') + '>' + (n.type === 'dir' ? '' : esc(n.links)) + '</td>' +
-                    '<td class="num">' + esc(clock(n.mtime)) + '</td><td><code>' + esc(n.mode) + '</code></td></tr>';
-                if (n.children && !files.closed[n.path]) walk(n.children, depth + 1);
-            });
-        })(r.tree || [], 0);
-        $('f-tree').innerHTML = '<table class="tbl tbl-files"><thead><tr><th>Name</th><th class="num">Size</th><th class="num">Inode</th><th class="num">Links</th>' +
-            '<th class="num">Modified</th><th>Mode</th></tr></thead><tbody>' + (rows || '<tr><td colspan="6" class="muted"># the folder is empty.</td></tr>') + '</tbody></table>' +
-            (r.truncated ? '<p class="f-note"># only the first 3000 entries are listed.</p>' : '');
-    }
-    function openFile(path, note, want) {
-        files.open = path;
-        drawTree();
-        var where = esc(files.r.root + '/' + path), why = (note ? '<br><span class="st-bad">' + esc(note) + '</span>' : '') +
-            (want ? '<br><span class="want">expected: ' + esc(want) + '</span>' : '');
-        $('f-head').innerHTML = where + why;
-        $('f-body').innerHTML = '<p class="f-note"># reading…</p>';
-        var user = files.user;
-        api(filesUrl(path)).then(function (d) {
-            if (!files || files.user !== user || files.open !== path) return;
-            $('f-head').innerHTML = where + (d.via ? ' <span class="muted">→ ' + esc(d.via) + '</span>' : '') +
-                ' <span class="muted">' + fsize(d.size) + (d.truncated ? ', first 200 KB shown' : '') + '</span>' + why;
-            if (d.kind === 'text') {
-                var lines = d.content.split('\n');
-                if (lines.length && lines[lines.length - 1] === '') lines.pop();
-                $('f-body').innerHTML = lines.length ? lines.map(function (l) { return '<span class="ln">' + esc(l) + '</span>'; }).join('') :
-                    '<p class="f-note"># the file is empty.</p>';
-            } else if (d.kind === 'image') {
-                $('f-body').innerHTML = '<img alt="' + esc(path) + '" src="' + esc(d.dataUrl) + '">';
-            } else {
-                $('f-body').innerHTML = '<p class="f-note"># a binary file: not shown.</p>';
-            }
-        }).catch(function (err) {
-            if (files && files.open === path) $('f-body').innerHTML = '<p class="f-note"># ' + esc(err.message) + '</p>';
-        });
-    }
-    function showTask(id, note, want) {
-        if (!files || !files.r) return;
-        var paths = (files.r.tasks || {})[id] || [];
-        var file = paths.filter(function (p) { var n = files.byPath[p]; return n && n.type !== 'dir'; })[0];
-        var dir = paths.filter(function (p) { var n = files.byPath[p]; return n && n.type === 'dir'; }).pop();
-        if (file || dir) (file || dir).split('/').reduce(function (acc, seg) { files.closed[acc] = false; return acc ? acc + '/' + seg : seg; }, '');
-        if (file) openFile(file, id + ': ' + (note || 'right'), want);
-        else {
-            files.open = dir || null;
-            drawTree();
-            $('f-head').innerHTML = esc(id) + ': ' + (dir ? 'no file of this task is there yet; its folder is ' + esc(files.r.root + '/' + dir) : 'none of the files this task names is there.') +
-                (note ? '<br><span class="st-bad">' + esc(note) + '</span>' : '') + (want ? '<br><span class="want">expected: ' + esc(want) + '</span>' : '');
-            $('f-body').innerHTML = '';
-        }
-        $('f-wrap').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-    $('f-tree').addEventListener('click', function (e) {
-        var tr = e.target.closest('tr[data-fpath]');
-        if (!tr || !files) return;
-        var p = tr.getAttribute('data-fpath'), n = files.byPath[p];
-        if (!n) return;
-        if (n.type === 'dir') { files.closed[p] = !files.closed[p]; drawTree(); }
-        else openFile(p);
+    // ── Files: one student's exam folder, read-only (app/exam/filesview.js) ──────────────────────────────────────
+    var files = new window.FilesView({
+        api: api, tree: $('f-tree'), head: $('f-head'), body: $('f-body'), src: $('f-src'), sources: $('f-sources'), reload: $('f-reload'),
+        wrap: $('f-wrap'), hint: '# click a file, or a task in the checks',
+        url: function (user) { return '/api/admin/exam/files?user=' + encodeURIComponent(user); }
     });
-    $('f-sources').addEventListener('click', function (e) {
-        var b = e.target.closest('[data-src]');
-        if (b && files) loadFiles(files.user, b.getAttribute('data-src'));
-    });
-    $('f-reload').addEventListener('click', function () { if (files) loadFiles(files.user, files.source); });
     $('r-checks').addEventListener('click', function (e) {
         var tr = e.target.closest('tr[data-task]');
-        if (tr) showTask(tr.getAttribute('data-task'), tr.getAttribute('data-note'), tr.getAttribute('data-want'));
+        if (tr) files.showTask(tr.getAttribute('data-task'), tr.getAttribute('data-note'), tr.getAttribute('data-want'));
     });
 
     function parseCast(text) {
@@ -488,7 +384,7 @@
     });
     $('back').addEventListener('click', function () {
         if (rep) { rep.playing = false; cancelAnimationFrame(rep.raf); }
-        var keep = rep && rep.term; rep = null; files = null;
+        var keep = rep && rep.term; rep = null; files.clear();
         if (keep) { keep.dispose(); $('replay-term').innerHTML = ''; }
         $('replay-view').classList.add('hidden');
         $('board-view').classList.remove('hidden');

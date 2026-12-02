@@ -66,6 +66,7 @@ code { font-family: var(--font-mono); font-size: 0.92em; color: var(--green-dim)
 /* single-card screens: login, waiting, finished */
 .center { position: relative; z-index: 1; min-height: 100%; display: grid; place-items: center; padding: 24px 16px; }
 .card-screen { width: min(640px, 100%); }
+.card-screen.wide { width: min(1240px, 100%); }
 .prompt { font-size: 18px; margin: 0 0 16px; font-weight: 500; }
 .p-user { color: var(--green); } .p-host, .p-path { color: var(--cyan); }
 .title { color: var(--green); text-shadow: var(--glow-text); font-size: 22px; margin: 0 0 8px; }
@@ -278,3 +279,11 @@ details summary { cursor: pointer; color: var(--cyan); display: inline; }
 .mock-result .mock-why { display: inline-block; margin-top: 4px; font-family: var(--font-mono); font-size: 13.5px; color: var(--red); }
 .mock-result .mock-want, .tbl .want { display: inline-block; margin-top: 2px; font-family: var(--font-mono); font-size: 13.5px; color: var(--cyan); }
 .f-head .want { color: var(--cyan); }
+/* a student's own review after a mock: files and the terminal recording */
+.mock-result li[data-task] { cursor: pointer; border-radius: var(--r-control); }
+.mock-result li[data-task]:hover { background: var(--raised); }
+.review { display: grid; gap: 10px; margin-top: 8px; }
+.review h2 { font-family: var(--font-mono); font-size: 16px; color: var(--cyan); margin: 16px 0 0; padding-bottom: 6px; border-bottom: 1px dashed var(--border-strong); display: flex; justify-content: space-between; gap: 8px; }
+.review h2 .m { color: var(--gray); font-weight: 400; font-size: 14px; }
+.rv-ctl input[type="range"] { flex: 1; min-width: 160px; accent-color: var(--cyan); }
+.rv-term { background: var(--terminal-bg); border: 1px solid var(--border); border-radius: var(--r-window); padding: 8px; overflow: auto; max-height: 560px; }
