@@ -96,7 +96,9 @@ code { font-family: var(--font-mono); font-size: 0.92em; color: var(--green-dim)
 .ico { font-style: normal; margin-right: 0.35em; }
 
 .cols { display: grid; grid-template-columns: minmax(320px, 2fr) minmax(0, 3fr); gap: 10px; min-height: 0; }
-.paper .win-body { font-family: var(--font-sans); font-size: 16px; line-height: 1.6; max-width: 75ch; }
+/* the scrolling body fills the window (its scrollbar at the window's edge); only the text keeps a readable width */
+.paper .win-body { font-family: var(--font-sans); font-size: 16px; line-height: 1.6; }
+.paper .win-body > * { max-width: 90ch; }
 .paper h1 { font-family: var(--font-mono); font-size: 20px; color: var(--green); margin: 0 0 12px; text-shadow: var(--glow-text); }
 .paper h2 { font-family: var(--font-mono); font-size: 16px; color: var(--cyan); margin: 24px 0 8px; padding-bottom: 6px; border-bottom: 1px dashed var(--border-strong); display: flex; justify-content: space-between; gap: 8px; }
 .paper h2 .m { color: var(--gray); font-weight: 400; font-size: 14px; }
@@ -287,3 +289,10 @@ details summary { cursor: pointer; color: var(--cyan); display: inline; }
 .review h2 .m { color: var(--gray); font-weight: 400; font-size: 14px; }
 .rv-ctl input[type="range"] { flex: 1; min-width: 160px; accent-color: var(--cyan); }
 .rv-term { background: var(--terminal-bg); border: 1px solid var(--border); border-radius: var(--r-window); padding: 8px; overflow: auto; max-height: 560px; }
+
+/* Exam sessions: the board's session chips (one per exam of a student) and the student's own list */
+.session-chips { flex-wrap: wrap; }
+.sessions-row { align-items: center; gap: 10px; }
+.sessions { margin-top: 18px; }
+.sess-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.sess-list li { padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--r-control); background: var(--raised); }

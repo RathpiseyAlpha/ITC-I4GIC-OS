@@ -8,8 +8,8 @@ One asyncio process for every student. For each connection it:
   dropped connection comes back to the same shell; a second connection for the same student replaces the first,
 - records what the student types and sees as asciicast v2 in rec/<user>/<start>.cast (stopped at a size cap and
   marked "output truncated"),
-- appends the page's proctoring events (left the page, came back, paste, fullscreen, screens, side panel) to rec/<user>/events.jsonl,
-- keeps rec/<user>/status.json up to date for the instructor board,
+- appends the page's proctoring events (left the page, came back, paste, fullscreen, screens, side panel) to rec/<user>/<exam id>/events.jsonl,
+- keeps rec/<user>/<exam id>/status.json up to date for the instructor board (one folder per exam, so exams never mix),
 - throttles output to the browser, so `yes` cannot flood the page or the tunnel,
 - closes every terminal when the exam is no longer open.
 
@@ -323,8 +323,10 @@ class Gateway:
 
     def save_lock(self, user, room="exam"):
         try:
-            common.room_dir(user, room).mkdir(parents=True, exist_ok=True, mode=0o750)
-            common.write_json_atomic(common.lock_path(user, room), self.locks[(user, room)], mode=0o640)
+            d = self.locks[(user, room)]
+            eid = d.get("exam") if room == "exam" else None   # the lock names its exam: it is saved in that exam's folder
+            common.room_dir(user, room, eid).mkdir(parents=True, exist_ok=True, mode=0o750)
+            common.write_json_atomic(common.lock_path(user, room, eid), d, mode=0o640)
         except OSError as e:
             log.warning("lock %s: %s", user, e)
 
@@ -352,7 +354,11 @@ class Session:
         self.cols, self.rows = cols, rows
         self.room, self.scenario, self.attempt = room, scenario, attempt
         self.quiz = bool(quiz)   # a practice session with no shell: lock, events and status only
-        self.dir = common.room_dir(user, room)
+        self.dir = common.room_dir(user, room, cfg.get("id"))   # the exam's own folder (rec/<user>/<exam id>/), or practice
+        try:
+            self.dir.mkdir(parents=True, exist_ok=True, mode=0o750)
+        except OSError as e:
+            log.warning("session folder %s: %s", self.dir, e)
         self.last_input = time.monotonic()
         self.backend = gw.backend()
         self.rec = None
@@ -667,7 +673,7 @@ class Session:
             self.rec = Recorder(self.user, self.cols, self.rows, self.gw.args.rec_cap, folder=self.dir / self.scenario)
         else:
             folder, tmux_name = self.cfg.get("folder", "midterm"), "exam"
-            self.rec = Recorder(self.user, self.cols, self.rows, self.gw.args.rec_cap)
+            self.rec = Recorder(self.user, self.cols, self.rows, self.gw.args.rec_cap, folder=self.dir)
         if not self.quiz:
             try:
                 await self.backend.open(self.user, self.cols, self.rows, folder, tmux_name)
@@ -865,7 +871,7 @@ async def control_loop(gw):
             d.update(locked=False, total_s=round(float(d["total_s"] or 0) + now - float(d["since"] or now), 1), since=None, bad=[],
                      until=None)
             gw.save_lock(user, room)
-            append_event(user, "unlock", folder=common.room_dir(user, room), how="instructor", by=str(req.get("by", ""))[:40])
+            append_event(user, "unlock", folder=common.room_dir(user, room, cfg["id"]), how="instructor", by=str(req.get("by", ""))[:40])
             sess = gw.sessions.get((user, room))
             if sess:
                 await sess.send_json({"t": "unlocked"})
@@ -884,7 +890,7 @@ async def finish_request(gw, user, cfg, d, action, by):
             return
         d.update(finished=round(time.time(), 3), locked=False, since=None, until=None)
         gw.save_lock(user)
-        append_event(user, "finish", folder=common.room_dir(user, "exam"), by=by)
+        append_event(user, "finish", folder=common.room_dir(user, "exam", cfg["id"]), by=by)
         sess = gw.sessions.get((user, "exam"))
         if sess:
             await sess.bye("finished", 4004)
@@ -894,7 +900,7 @@ async def finish_request(gw, user, cfg, d, action, by):
             return
         d.update(finished=None)
         gw.save_lock(user)
-        append_event(user, "unfinish", folder=common.room_dir(user, "exam"), by=by)
+        append_event(user, "unfinish", folder=common.room_dir(user, "exam", cfg["id"]), by=by)
         log.info("unfinished %s by %s", user, by)
 
 

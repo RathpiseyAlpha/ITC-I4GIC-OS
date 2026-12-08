@@ -75,6 +75,12 @@ def main():
     (var / "midterm-dev").mkdir()
     (var / "midterm-dev" / "state.json").write_text(json.dumps(
         {"phase": a.phase, "start": common.iso(now - 23 * 60), "end": common.iso(now - 23 * 60 + a.minutes * 60)}))
+    (var / "midterm-dev" / "exam.json").write_text(common.exam_meta_text(exam_cfg))   # what examctl config writes
+    # a past, closed mock (its own sessions folder), so the board's session chips and the student's list have something
+    (var / "mock-dev").mkdir()
+    (var / "mock-dev" / "exam.json").write_text(json.dumps({"id": "mock-dev", "title": "Labs 3 and 4", "mock": True}))
+    (var / "mock-dev" / "state.json").write_text(json.dumps(
+        {"phase": "closed", "start": common.iso(now - 6 * 86400), "end": common.iso(now - 6 * 86400 + 35 * 60)}))
 
     # sample board data for the invented students
     rnd = random.Random(4)
@@ -84,8 +90,8 @@ def main():
                dict(away=[], pastes=[], conn=True, cmd="grep '^paid,' data/panda.csv | wc -l", screens="single"),
                dict(away=[(8, "window")], pastes=[40], conn=True, cmd="ln -s candle-old.txt candle-soft.txt", locked=True)]
     for (sid, user, _name), s in zip(FAKE, samples):
-        d = var / "rec" / user
-        d.mkdir()
+        d = var / "rec" / user / "midterm-dev"   # one folder per exam session
+        d.mkdir(parents=True)
         t = now - 20 * 60
         with open(d / "events.jsonl", "w") as f:
             f.write(json.dumps({"ts": t, "k": "connect"}) + "\n")
@@ -128,6 +134,13 @@ def main():
             lines.append(json.dumps([tt, "o", "\r\n(output of %s)\r\n" % cmd.split()[0]]))
             tt += 20
         cast.write_text("\n".join(lines) + "\n")
+    for user in (ME, FAKE[0][1]):   # the past mock session: one short recording and two events
+        m = var / "rec" / user / "mock-dev"
+        m.mkdir(parents=True)
+        t0 = int(now - 6 * 86400 + 60)
+        (m / ("%d.cast" % t0)).write_text(json.dumps({"version": 2, "width": 100, "height": 30, "timestamp": t0}) + "\n" +
+                                          json.dumps([0.5, "o", "%s@itc-os:~/mock$ ls c/\r\n(the mock, 6 days ago)\r\n" % user]) + "\n")
+        (m / "events.jsonl").write_text(json.dumps({"ts": t0, "k": "connect"}) + "\n" + json.dumps({"ts": t0 + 2, "k": "start"}) + "\n")
 
     # sample practice data: XP and nicknames for the invented students, so the leaderboard is not empty
     led = []

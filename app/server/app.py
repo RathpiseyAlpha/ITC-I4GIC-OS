@@ -2663,8 +2663,8 @@ def _exam_board(common, midterm, cfg):
     rows = []
     for sid, info in sorted(STUDENTS.items()):
         user = info["user"]
-        status = common.read_json(common.rec_dir(user) / "status.json", {}) or {}
-        events = common.read_events(user)
+        status = common.read_json(common.room_dir(user, "exam", cfg["id"]) / "status.json", {}) or {}
+        events = common.read_events(user, cfg["id"])
         summary = common.summarize(events, status, cfg, state)
         result = _exam_checks(cfg, midterm, user, parts)
         prog = midterm.progress(result) if result is not None else None
@@ -2875,11 +2875,11 @@ def _exam_files_reply(common, midterm, cfg, user):
                     "tree": tree, "truncated": cut_short, "tasks": _exam_task_paths(cfg, midterm, user, parts, known)})
 
 
-def _exam_casts(common, user):
-    """The terminal recordings of one student, oldest first."""
+def _exam_casts(common, user, exam_id):
+    """The terminal recordings of one student in one exam session, oldest first."""
     casts = []
     try:
-        for p in sorted(common.rec_dir(user).iterdir()):
+        for p in sorted(common.session_dir(user, exam_id).iterdir()):
             if common.CAST_RE.match(p.name):
                 casts.append({"name": p.name, "size": p.stat().st_size, "start": int(p.name.split(".")[0].split("-")[0])})
     except OSError:
@@ -2887,16 +2887,44 @@ def _exam_casts(common, user):
     return casts
 
 
-def _exam_cast_reply(common, user, name):
-    """One recording of one student, as asciicast text (up to 25 MB)."""
+def _exam_cast_reply(common, user, name, exam_id):
+    """One recording of one student in one exam session, as asciicast text (up to 25 MB)."""
     if not common.CAST_RE.match(name):
         return jsonify({"error": "Unknown recording."}), 404
     try:
-        with open(common.rec_dir(user) / name, "rb") as f:
+        with open(common.session_dir(user, exam_id) / name, "rb") as f:
             data = f.read(25 * 1024 * 1024)
     except OSError:
         return jsonify({"error": "Unknown recording."}), 404
     return app.response_class(data, mimetype="application/x-asciicast")
+
+
+def _exam_session_arg(common, cfg, user):
+    """The exam session a request asks for: ?session=<exam id>, one of the student's sessions, or the configured exam.
+    Returns the exam id, or None when the request names a session the student does not have."""
+    sid = request.args.get("session", "") or cfg["id"]
+    if sid == cfg["id"]:
+        return sid
+    if not common.EXAM_ID_RE.match(sid) or sid == "practice":
+        return None
+    return sid if any(x["id"] == sid for x in common.user_sessions(user)) else None
+
+
+def _exam_past_review(common, cfg, user):
+    """(exam id, refusal) for a student's own review of a PAST mock session (its recording, read-only): only a mock,
+    only once that mock was closed, and only while the configured exam is closed too: never before an exam opens, while
+    it runs or before it is collected, so a mock's commands cannot be replayed just before or during the next exam."""
+    sid = _exam_session_arg(common, cfg, user)
+    if sid is None:
+        return None, (jsonify({"error": "There is no such session."}), 404)
+    meta = common.exam_meta(sid)
+    if not meta["mock"]:
+        return None, (jsonify({"error": "Only a mock can be reviewed."}), 404)
+    if common.load_state(cfg)["phase"] != "closed":
+        return None, (jsonify({"error": "Past sessions can be reviewed once the current exam is closed."}), 403)
+    if meta["phase"] != "closed":
+        return None, (jsonify({"error": "This mock is not closed yet."}), 403)
+    return sid, None
 
 
 def _exam_review_user(common, cfg):
@@ -2950,10 +2978,16 @@ def route_exam_my_record():
     cfg = common.load_config() if common else None
     if not cfg:
         return jsonify({"error": "No exam is set up."}), 404
+    user = request._session["username"]  # type: ignore
+    if request.args.get("session", "") not in ("", cfg["id"]) and user in _USER_TO_SID:
+        sid, refused = _exam_past_review(common, cfg, user)
+        if refused:
+            return refused
+        return jsonify({"casts": _exam_casts(common, user, sid), "session": common.exam_meta(sid)})
     user, refused = _exam_review_user(common, cfg)
     if refused:
         return refused
-    return jsonify({"casts": _exam_casts(common, user)})
+    return jsonify({"casts": _exam_casts(common, user, cfg["id"])})
 
 
 @app.route("/api/exam/my/cast")
@@ -2964,10 +2998,37 @@ def route_exam_my_cast():
     cfg = common.load_config() if common else None
     if not cfg:
         return jsonify({"error": "No exam is set up."}), 404
+    user = request._session["username"]  # type: ignore
+    if request.args.get("session", "") not in ("", cfg["id"]) and user in _USER_TO_SID:
+        sid, refused = _exam_past_review(common, cfg, user)
+        if refused:
+            return refused
+        return _exam_cast_reply(common, user, request.args.get("name", ""), sid)
     user, refused = _exam_review_user(common, cfg)
     if refused:
         return refused
-    return _exam_cast_reply(common, user, request.args.get("name", ""))
+    return _exam_cast_reply(common, user, request.args.get("name", ""), cfg["id"])
+
+
+@app.route("/api/exam/my/sessions")
+@auth_required
+def route_exam_my_sessions():
+    """A student's own exam sessions, newest first, each named (title, MOCK) and dated. A past mock can be reviewed
+    (its recording) once it is closed, and only while the configured exam is closed too (see _exam_past_review)."""
+    common, _midterm = _exam_modules()
+    cfg = common.load_config() if common else None
+    user = request._session["username"]  # type: ignore
+    if not cfg or user not in _USER_TO_SID:
+        return jsonify({"sessions": []})
+    phase = common.load_state(cfg)["phase"]
+    running = phase in ("open", "ended")
+    out = []
+    for x in common.user_sessions(user):
+        cur = x["id"] == cfg["id"]
+        out.append({"id": x["id"], "title": x["title"], "mock": x["mock"], "phase": x["phase"], "start": x["start"],
+                    "end": x["end"], "first": x["first"], "casts": x["casts"], "current": cur,
+                    "review": bool(not cur and x["mock"] and x["phase"] == "closed" and phase == "closed" and x["casts"])})
+    return jsonify({"sessions": out, "running": running, "phase": phase})
 
 
 @app.route("/api/admin/exam/replay")
@@ -2980,16 +3041,26 @@ def route_admin_exam_replay():
     user = _exam_target_user(common)
     if not user:
         return jsonify({"error": "Unknown student."}), 404
-    folder = common.rec_dir(user)
-    casts = _exam_casts(common, user)
+    exam_id = _exam_session_arg(common, cfg, user)
+    if exam_id is None:
+        return jsonify({"error": "This student has no such session."}), 404
+    current = exam_id == cfg["id"]
+    folder = common.room_dir(user, "exam", exam_id)
+    casts = _exam_casts(common, user, exam_id)
     sid = _USER_TO_SID[user]
-    state = common.load_state(cfg)
+    state = common.load_state(cfg) if current else common.load_state({"id": exam_id})
     status = common.read_json(folder / "status.json", {}) or {}
-    events = common.read_events(user)
+    events = common.read_events(user, exam_id)
+    sessions = common.user_sessions(user)
+    if not any(x["id"] == cfg["id"] for x in sessions):   # the configured exam is always offered, even before any session
+        sessions.insert(0, dict(common.exam_meta(cfg["id"]), casts=0, first=None, last=None, events=0))
+    for x in sessions:
+        x["current"] = x["id"] == cfg["id"]
     return jsonify({"user": user, "id": sid, "name": STUDENTS[sid]["name"], "casts": casts, "events": events,
                     "status": status, "summary": common.summarize(events, status, cfg, state),
                     "start": state["start"], "end": state["end"],
-                    "checks": _exam_checks(cfg, midterm, user, _exam_parts(cfg, midterm))})
+                    "session": dict(common.exam_meta(exam_id), current=current), "sessions": sessions,
+                    "checks": _exam_checks(cfg, midterm, user, _exam_parts(cfg, midterm)) if current else None})
 
 
 @app.route("/api/admin/exam/cast")
@@ -3001,7 +3072,11 @@ def route_admin_exam_cast():
     user = _exam_target_user(common)
     if not user:
         return jsonify({"error": "Unknown recording."}), 404
-    return _exam_cast_reply(common, user, request.args.get("name", ""))
+    cfg = common.load_config()
+    exam_id = _exam_session_arg(common, cfg, user) if cfg else None
+    if not exam_id:
+        return jsonify({"error": "Unknown recording."}), 404
+    return _exam_cast_reply(common, user, request.args.get("name", ""), exam_id)
 
 
 # ── Exam control panel (instructor board tabs) ────────────────

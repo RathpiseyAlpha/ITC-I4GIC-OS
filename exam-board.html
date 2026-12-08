@@ -6,7 +6,7 @@
 <title>Exam board · OS@itc</title>
 <script>try{var t=localStorage.getItem('os-theme');if(t==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
 <link rel="stylesheet" href="app/vendor/xterm/xterm.css">
-<link rel="stylesheet" href="app/exam/exam.css?v=17">
+<link rel="stylesheet" href="app/exam/exam.css?v=19">
 </head>
 <body>
 <main id="screen" class="center hidden">
@@ -64,12 +64,13 @@
         <div id="replay-view" class="hidden" style="display:grid;gap:12px">
           <div class="row">
             <button class="btn-link" type="button" id="back">← back to the board</button>
-            <span class="title" style="font-size:18px;margin:0" id="r-who"></span><span id="r-flag"></span>
+            <span class="title" style="font-size:18px;margin:0" id="r-who"></span><span id="r-session"></span><span id="r-flag"></span>
             <span style="flex:1"></span>
             <span class="chips" id="speeds"><button class="chip" data-s="1" aria-pressed="true">1×</button><button class="chip" data-s="4" aria-pressed="false">4×</button><button class="chip" data-s="16" aria-pressed="false">16×</button></span>
             <label class="muted"><input type="checkbox" id="skip" checked> skip idle</label>
             <button class="btn btn-fill" id="play" type="button">▶ Play</button>
           </div>
+          <div class="row sessions-row"><span class="muted">sessions</span><span class="chips session-chips" id="r-sessions" role="group" aria-label="Exam sessions of this student"></span></div>
           <div class="timeline" id="timeline" aria-label="Session timeline"><span class="played" id="played"></span><span class="head" id="head"></span></div>
           <div class="legend"><span><span class="sw away"></span>away from the page</span><span><span class="sw paste"></span>large paste</span><span><span class="sw panel"></span>side panel open</span><span><span class="sw conn"></span>connect or disconnect</span><span id="r-pos"></span></div>
           <div class="replay-grid">
@@ -286,7 +287,7 @@
 <script src="app/vendor/xterm/xterm.js"></script>
 <script src="app/vendor/xterm/addon-fit.js"></script>
 <script src="app/exam/filesview.js?v=1"></script>
-<script src="app/exam/board.js?v=18"></script>
+<script src="app/exam/board.js?v=20"></script>
 <script src="app/exam/control.js?v=8"></script>
 </body>
 </html>

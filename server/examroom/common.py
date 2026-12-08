@@ -12,11 +12,14 @@ Layout on the server (both roots can be moved with environment variables, which 
         known_hosts                  this server's host keys, as 127.0.0.1
     /srv/exam/                       ITC_EXAM_VAR
         <exam id>/state.json         phase, start and end (written by examctl only)
+        <exam id>/exam.json          a copy of that exam's config, written by examctl config: the title and the mock
+                                     flag of a past session stay known after the next exam is configured
         <exam id>/collect/<user>/    the snapshot taken at close: the submission
-        rec/<user>/<start>.cast      asciicast v2 recordings (gateway)
-        rec/<user>/events.jsonl      proctoring events (gateway)
-        rec/<user>/status.json       live connection status (gateway)
-        rec/<user>/lock.json         the exam lock of one student (gateway)
+        rec/<user>/<exam id>/        one student's session of one exam (the gateway), so exams never mix:
+            <start>.cast             asciicast v2 recordings
+            events.jsonl             proctoring events
+            status.json              live connection status
+            lock.json                the exam lock
         rec/<user>/practice/         the practice room: events.jsonl, status.json, lock.json, <scenario>/<start>.cast
         requests/, control/          the control panel's requests (see the end of this file)
     /srv/practice/                   ITC_PRACTICE_VAR, the practice room's data (the API; see server/practice/)
@@ -68,10 +71,21 @@ def rec_dir(user=None):
     return base / user if user else base
 
 
-def room_dir(user, room="exam"):
-    """Where the gateway keeps one student's events, status and lock for a room. The exam's stay where they always
-    were; practice has its own folder, so practice never shows up on the exam board."""
-    return rec_dir(user) if room == "exam" else rec_dir(user) / "practice"
+def session_dir(user, exam_id):
+    """One student's session of one exam: its recordings, events, status and lock (rec/<user>/<exam id>/)."""
+    if not EXAM_ID_RE.match(str(exam_id or "")) or exam_id == "practice":
+        raise ValueError("bad exam id %r" % (exam_id,))
+    return rec_dir(user) / exam_id
+
+
+def room_dir(user, room="exam", exam_id=None):
+    """Where the gateway keeps one student's events, status and lock for a room. The exam room keeps one folder per
+    exam (the configured exam unless `exam_id` names another), so a mock and the midterm never mix; practice has its own
+    folder, so practice never shows up on the exam board."""
+    if room != "exam":
+        return rec_dir(user) / "practice"
+    eid = exam_id or (load_config() or {}).get("id")
+    return session_dir(user, eid) if eid else rec_dir(user)
 
 
 def now_ts():
@@ -141,6 +155,53 @@ def load_config():
 
 def state_path(cfg):
     return var_dir() / cfg["id"] / "state.json"
+
+
+META_KEYS = ("id", "title", "kind", "mock", "duration_min", "parts", "folder", "written")
+
+
+def exam_meta(exam_id):
+    """What is known of an exam, current or past: {"id", "title", "mock", ...} from <exam id>/exam.json (written by
+    examctl config), and its state (phase, start, end). An exam configured before exam.json existed is named by its
+    id, and counts as a mock when its id starts with "mock"."""
+    meta = read_json(var_dir() / exam_id / "exam.json", {}) or {}
+    out = {"id": exam_id, "title": exam_id, "mock": exam_id.startswith("mock"), "kind": "midterm"}
+    out.update({k: meta[k] for k in META_KEYS if k in meta})
+    out["mock"] = bool(out.get("mock"))
+    st = load_state({"id": exam_id})
+    out.update(phase=st["phase"], start=st["start"], end=st["end"])
+    return out
+
+
+def exam_meta_text(cfg):
+    """The exam.json that examctl config writes next to the exam's state."""
+    return json.dumps({k: cfg[k] for k in META_KEYS if k in cfg}, indent=1) + "\n"
+
+
+def user_sessions(user):
+    """A student's exam sessions, newest first: [{"id", "title", "mock", "phase", "start", "end", "casts", "first",
+    "last", "events"}]. One per rec/<user>/<exam id>/ folder; the practice room is not an exam session."""
+    out = []
+    try:
+        dirs = [d for d in rec_dir(user).iterdir() if d.is_dir() and d.name != "practice" and EXAM_ID_RE.match(d.name)]
+    except OSError:
+        return out
+    for d in dirs:
+        try:
+            casts = sorted(p.name for p in d.iterdir() if CAST_RE.match(p.name))
+        except OSError:
+            casts = []
+        starts = [int(n.split(".")[0].split("-")[0]) for n in casts]
+        try:
+            n_events = sum(1 for _ in open(d / "events.jsonl", "rb"))
+        except OSError:
+            n_events = 0
+        item = exam_meta(d.name)
+        item.update(casts=len(casts), first=min(starts) if starts else None, last=max(starts) if starts else None,
+                    events=n_events)
+        out.append(item)
+    out.sort(key=lambda x: (x["first"] or 0, x["id"]), reverse=True)
+    return out
 
 
 def load_state(cfg):
@@ -219,12 +280,12 @@ LOCK_TRIGGERS = {"fs_exit", "panel", "leave"}  # with fs_exit, starting the exam
 LOCK_MODES = ("code", "wait")
 
 
-def lock_path(user, room="exam"):
-    return room_dir(user, room) / "lock.json"
+def lock_path(user, room="exam", exam_id=None):
+    return room_dir(user, room, exam_id) / "lock.json"
 
 
 def read_lock(user, exam_id, room="exam"):
-    d = read_json(lock_path(user, room), {}) or {}
+    d = read_json(lock_path(user, room, exam_id if room == "exam" else None), {}) or {}
     if not isinstance(d, dict) or d.get("exam") != exam_id:
         d = {}
     out = {"exam": exam_id, "locked": False, "n": 0, "since": None, "why": "", "total_s": 0.0, "bad": [], "started": False,
@@ -294,8 +355,9 @@ def seb_ok(cfg, url, header_value):
 
 # ── Proctoring summary (used by the API board) ────────────────
 
-def read_events(user, limit_bytes=2_000_000):
-    path = rec_dir(user) / "events.jsonl"
+def read_events(user, exam_id=None, limit_bytes=2_000_000):
+    """One student's proctoring events of one exam (the configured exam unless `exam_id` names another)."""
+    path = room_dir(user, "exam", exam_id) / "events.jsonl"
     out = []
     try:
         with open(path, "rb") as f:

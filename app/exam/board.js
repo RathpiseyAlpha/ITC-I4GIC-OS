@@ -217,22 +217,52 @@
         finish: 'pressed I\'m finished', unfinish: 'allowed to continue'
     };
 
-    function openReplay(user) {
+    // One replay is one exam session of one student (rec/<user>/<exam id>/ on the server): the configured exam by default,
+    // or a past session (a mock) picked from the session chips. Past sessions never mix into this exam's replay.
+    function openReplay(user, session) {
         $('board-view').classList.add('hidden');
         $('replay-view').classList.remove('hidden');
         $('r-who').textContent = user + ', loading…';
         $('r-events').innerHTML = '';
         $('r-checks').innerHTML = '';
         $('r-flag').innerHTML = '';
-        files.show(user);
+        $('r-session').innerHTML = '';
         $('timeline').querySelectorAll('.mk').forEach(function (m) { m.remove(); });
-        $('cmd').textContent = 'exam replay ' + user;
-        api('/api/admin/exam/replay?user=' + encodeURIComponent(user)).then(function (r) {
+        var q = 'user=' + encodeURIComponent(user) + (session ? '&session=' + encodeURIComponent(session) : '');
+        $('cmd').textContent = 'exam replay ' + user + (session ? ' --session ' + session : '');
+        api('/api/admin/exam/replay?' + q).then(function (r) {
+            showSessions(r);
+            // an API without sessions (before the server update) is always the configured exam: Files as before
+            if (!r.session || r.session.current) { $('f-wrap').classList.remove('hidden'); files.show(user); }
+            else $('f-wrap').classList.add('hidden');   // the Files view shows the configured exam's folder only
             return Promise.all(r.casts.map(function (c) {
-                return api('/api/admin/exam/cast?user=' + encodeURIComponent(user) + '&name=' + encodeURIComponent(c.name), { raw: true });
+                return api('/api/admin/exam/cast?' + q + '&name=' + encodeURIComponent(c.name), { raw: true });
             })).then(function (texts) { buildReplay(r, texts); });
         }).catch(function (err) { $('r-who').textContent = 'error: ' + err.message; });
     }
+
+    function sessionDate(x) {
+        var t = x.first ? x.first * 1000 : (x.start ? Date.parse(x.start) : null);
+        if (!t) return 'no session yet';
+        var d = new Date(t);
+        return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    }
+    function showSessions(r) {
+        var row = $('r-sessions').parentNode;
+        row.classList.toggle('hidden', !r.sessions);   // an API without sessions: no session row
+        var cur = r.session || { current: true };
+        $('r-session').innerHTML = (cur.mock ? '<span class="mock-badge">MOCK TEST</span>' : '') +
+            (cur.current ? '' : '<span class="badge st-partial">past session: ' + esc(cur.title || cur.id) + '</span>');
+        $('r-sessions').innerHTML = (r.sessions || []).map(function (x) {
+            return '<button class="chip" type="button" data-session="' + esc(x.id) + '" aria-pressed="' + (x.id === cur.id) + '" title="' + esc(x.id) + '">' +
+                (x.mock ? '<b>MOCK</b> · ' : '') + esc(x.title || x.id) + ' · ' + esc(sessionDate(x)) + ' · ' + (x.casts || 0) + ' rec.' +
+                (x.current ? ' · <b>this exam</b>' : '') + '</button>';
+        }).join('') || '<span class="muted"># no session yet</span>';
+    }
+    $('r-sessions').addEventListener('click', function (e) {
+        var b = e.target.closest('[data-session]');
+        if (b && rep && rep.user && b.getAttribute('aria-pressed') !== 'true') openReplay(rep.user, b.getAttribute('data-session'));
+    });
 
     // ── Files: one student's exam folder, read-only (app/exam/filesview.js) ──────────────────────────────────────
     var files = new window.FilesView({
@@ -318,7 +348,8 @@
                     (i.ok === false && i.want ? '<br><span class="want">expected: ' + esc(i.want) + '</span>' : '') + '</td></tr>';
             });
         });
-        $('r-checks').innerHTML = rows || '<tr><td colspan="3" class="muted"># the exam folder cannot be read.</td></tr>';
+        $('r-checks').innerHTML = rows || (ch === null ? '<tr><td colspan="3" class="muted"># a past session: the checks are shown for the configured exam only.</td></tr>'
+            : '<tr><td colspan="3" class="muted"># the exam folder cannot be read.</td></tr>');
         // terminal
         if (!rep.term) {
             $('replay-term').innerHTML = '';

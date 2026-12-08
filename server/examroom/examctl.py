@@ -437,6 +437,8 @@ def cmd_config(a):
         say("warning: gateway_url should be wss://...; the page cannot open terminals without it")
     write(common.etc_dir() / "exam.json", json.dumps(data, indent=1) + "\n", 0o644)
     mkdir(common.var_dir() / data["id"], 0o750, "root", GROUP_EXAM)
+    # a copy next to the exam's state: the board and the student page name past sessions by it (title, MOCK)
+    write(common.var_dir() / data["id"] / "exam.json", common.exam_meta_text(data), 0o640, "root", GROUP_EXAM)
     say("config %s installed; phase stays as it was (examctl status)" % data["id"])
 
 
@@ -1164,7 +1166,7 @@ def cmd_status(a):
     connected = 0
     try:
         for d in common.rec_dir().iterdir():
-            s = common.read_json(d / "status.json", {}) or {}
+            s = common.read_json(d / cfg["id"] / "status.json", {}) or {}   # this exam's session folder
             if s.get("connected") and time.time() - float(s.get("last_seen", 0)) < 20:
                 connected += 1
     except OSError:

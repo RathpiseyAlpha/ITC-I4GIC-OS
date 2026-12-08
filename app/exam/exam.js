@@ -181,7 +181,9 @@
         if (s.phase === 'sealed') {
             screen('bash — exam room', '<p class="prompt"><span class="p-user">' + esc(s.me.user) + '</span>@<span class="p-host">itc-os</span>:<span class="p-path">~</span>$ wait</p>' +
                 '<p class="title">' + titleHtml(s.exam) + '</p><p>' + esc(who) + '</p>' + rulesList(s.exam) + screensWarning() +
-                '<p class="muted"># the paper opens when the invigilator starts the exam. This page checks every 5 seconds.</p>' + logoutLink());
+                '<p class="muted"># the paper opens when the invigilator starts the exam. This page checks every 5 seconds.</p>' +
+                '<div id="my-sessions"></div>' + logoutLink());
+            loadSessions();
             schedulePoll(5000);
             return;
         }
@@ -278,8 +280,46 @@
         }
         screen('bash — exam room', '<p class="title">' + head + '</p><p>Your terminal is closed. The files in <code>~/' +
             esc(state.exam.folder) + '/</code> are collected by the instructor; you do not need to do anything else.</p>' +
-            '<p class="muted"># you can close this window.</p><p><a class="btn btn-tool" href="index.html#browse">← menu</a></p>');
+            '<p class="muted"># you can close this window.</p><div id="my-sessions"></div><div id="review"></div>' +
+            '<p><a class="btn btn-tool" href="index.html#browse">← menu</a></p>');
+        loadSessions();
     }
+
+    // ── Your sessions: every exam session of this student, each named and dated, a mock marked MOCK TEST ─────────
+    // The server keeps one folder per exam (rec/<user>/<exam id>/), so a mock and the midterm never mix. A past mock's
+    // recording can be watched again only once the current exam is closed (never before or during an exam).
+    var sessCache = null, sessAt = 0;
+    function sessionWhen(x) {
+        var t = x.first ? x.first * 1000 : (x.start ? Date.parse(x.start) : null);
+        if (!t) return 'not started';
+        var d = new Date(t);
+        return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) + ', ' +
+            d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    }
+    function drawSessions(r) {
+        var box = $('my-sessions');
+        if (!box) return;
+        var list = (r.sessions || []).filter(function (x) { return x.casts || x.current; });
+        if (!list.length) { box.innerHTML = ''; return; }
+        box.innerHTML = '<div class="sessions"><h2><span>Your sessions</span></h2><ul class="sess-list">' + list.map(function (x) {
+            return '<li>' + (x.mock ? '<span class="mock-badge">MOCK TEST</span>' : '') + '<b>' + esc(x.title || x.id) + '</b> ' +
+                '<span class="muted">· ' + esc(sessionWhen(x)) + (x.current ? ' · this exam' : ' · past session') + '</span>' +
+                (x.review ? ' <button class="btn-link" type="button" data-review="' + esc(x.id) + '">review your recording</button>' : '') + '</li>';
+        }).join('') + '</ul>' +
+            (list.some(function (x) { return x.mock && !x.current && !x.review; })
+                ? '<p class="muted"># a past mock can be watched again once the current exam is closed.</p>' : '') + '</div>';
+    }
+    function loadSessions() {
+        if (!$('my-sessions')) return;
+        if (sessCache && Date.now() - sessAt < 60000) { drawSessions(sessCache); return; }
+        api('/api/exam/my/sessions').then(function (r) { sessCache = r; sessAt = Date.now(); drawSessions(r); }).catch(function () {});
+    }
+    document.addEventListener('click', function (e) {
+        var b = e.target.closest && e.target.closest('[data-review]');
+        if (!b || !$('review')) return;
+        stopReview();
+        startReview(b.getAttribute('data-review'));
+    });
 
     // A mock test's result: the score, then every task right or not. Until the server has it, ask again every 4 seconds;
     // after the time is up, ask again every 15 seconds until the instructor closes the mock (the final, snapshot result).
@@ -311,17 +351,21 @@
     var review = null;   // {files: FilesView, p: the player}
     function stopReview() {
         if (review && review.p) { review.p.playing = false; cancelAnimationFrame(review.p.raf); try { review.p.term.dispose(); } catch (e) {} }
-        if (review) review.files.clear();
+        if (review && review.files) review.files.clear();
         review = null;
     }
-    function startReview() {
-        if (review || !$('review') || !window.FilesView) return;
+    // `session`: a past mock's exam id (its recording only); none: the current mock (its files and its recording).
+    function startReview(session) {
+        if (review || !$('review') || (!session && !window.FilesView)) return;
+        var sq = session ? 'session=' + encodeURIComponent(session) : '';
+        var past = session ? ((sessCache && sessCache.sessions || []).filter(function (x) { return x.id === session; })[0] || { id: session }) : null;
         $('review').innerHTML = '<div class="review" id="rv">' +
+            (past ? '<h2><span><span class="mock-badge">MOCK TEST</span>' + esc(past.title || past.id) + '</span><span class="m">past session · ' + esc(sessionWhen(past)) + '</span></h2>' :
             '<h2><span>Your files</span><span class="m" id="rv-src"></span></h2>' +
             '<div class="row"><span class="muted"># read-only. A click on a folder opens or closes it; a click on a task above opens its file.</span>' +
             '<span style="flex:1"></span><span class="chips" id="rv-sources"></span></div>' +
             '<div class="files-grid"><div class="tbl-wrap" id="rv-tree"></div>' +
-            '<div class="tbl-wrap f-view"><div class="f-head" id="rv-head"></div><div class="f-body" id="rv-body"></div></div></div>' +
+            '<div class="tbl-wrap f-view"><div class="f-head" id="rv-head"></div><div class="f-body" id="rv-body"></div></div></div>') +
             '<h2><span>Your terminal</span><span class="m" id="rv-pos"></span></h2>' +
             '<div class="row rv-ctl"><button class="btn btn-tool" type="button" id="rv-play">▶ Play</button>' +
             '<input type="range" id="rv-seek" min="0" max="1000" value="1000" aria-label="Position in the recording">' +
@@ -333,17 +377,17 @@
         var card = document.querySelector('#screen .card-screen');
         if (card) card.classList.add('wide');
         var mine = review = {
-            files: new window.FilesView({
+            files: session ? null : new window.FilesView({
                 api: api, tree: $('rv-tree'), head: $('rv-head'), body: $('rv-body'), src: $('rv-src'), sources: $('rv-sources'), wrap: $('rv'),
                 hint: '# click a file, or a task above', url: function () { return '/api/exam/my/files'; },
                 label: function (r) { return '~/' + r.root + ' · ' + (r.snapshot ? r.source.replace(/^snapshot /, 'as marked, ') : r.source); }
             }), p: null
         };
-        review.files.show(state.me.user);
-        api('/api/exam/my/record').then(function (r) {
+        if (review.files) review.files.show(state.me.user);
+        api('/api/exam/my/record' + (sq ? '?' + sq : '')).then(function (r) {
             if (review !== mine) return;
             if (!r.casts || !r.casts.length) { $('rv-term').innerHTML = '<p class="f-note"># no recording.</p>'; return; }
-            return Promise.all(r.casts.map(function (c) { return api('/api/exam/my/cast?name=' + encodeURIComponent(c.name), { raw: true }); }))
+            return Promise.all(r.casts.map(function (c) { return api('/api/exam/my/cast?name=' + encodeURIComponent(c.name) + (sq ? '&' + sq : ''), { raw: true }); }))
                 .then(function (texts) { if (review === mine) buildPlayer(texts); });
         }).catch(function (err) { if (review === mine) $('rv-term').innerHTML = '<p class="f-note"># ' + esc(err.message) + '</p>'; });
     }
@@ -433,7 +477,7 @@
         if (!li || !state || !state.result) return;
         var id = li.getAttribute('data-task'), t = null;
         state.result.parts.forEach(function (part) { part.tasks.forEach(function (x) { if (x.id === id) t = x; }); });
-        if (t) review.files.showTask(id, t.ok ? '' : t.why, t.ok ? '' : t.want);
+        if (t && review && review.files) review.files.showTask(id, t.ok ? '' : t.why, t.ok ? '' : t.want);
     });
     $('screen-body').addEventListener('input', function (e) {
         if (e.target.id !== 'rv-seek' || !review || !review.p) return;
