@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script>try{var t=localStorage.getItem('os-theme')||'light';if(t==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
+<script src="viz-text.js"></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Semaphores — Teaching mode</title>
+<style>
+  :root{
+    --bg:#0f1722; --panel:#16212f; --ink:#e7eef7; --muted:#8aa0b6; --accent:#60a5fa; --border:#233042;
+    --ok:#22c55e; --bad:#ef4444; --pick:#f59e0b;
+    --s1:#0c141d; --s2:#0e1826; --s3:#13233f; --s4:#243446; --s5:#2e4459; --s6:#33485f;
+    --pa:#7db4ff; --pb:#c4a1ff; --lockc:#f6b93b;
+  }
+  html[data-theme=light]{ --pa:#1f5fd1; --pb:#7c3aed; --lockc:#b26a00; }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{font-family:var(--sans);background:var(--bg);color:var(--ink);display:flex;flex-direction:column}
+  header{display:flex;align-items:center;gap:16px;padding:10px 20px;border-bottom:1px solid var(--border);background:var(--bg)}
+  header a.back{font-size:13px;color:var(--accent);text-decoration:none;font-weight:600;white-space:nowrap}
+  header h1{margin:0;font-size:clamp(17px,2.4vh,22px)}
+  header .sub{color:var(--muted);font-size:13px}
+  @media (max-width:760px){ header .sub{display:none} }
+
+  /* ---- the player: a 1280 x 720 frame scaled to fit, like a video ---- */
+  #player{flex:1;display:flex;flex-direction:column;min-height:0;background:var(--bg)}
+  #viewport{position:relative;flex:1;min-height:240px;overflow:hidden}
+  #frame{position:absolute;left:50%;top:50%;width:1280px;height:720px;transform-origin:50% 50%;background:var(--panel);
+         border:1px solid var(--border);border-radius:20px;box-shadow:var(--shadow);overflow:hidden;cursor:pointer;user-select:none}
+  #kick{position:absolute;left:36px;top:24px;font:700 15px/1 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
+  #dots{position:absolute;right:36px;top:22px;display:flex;gap:7px}
+  #dots i{width:10px;height:10px;border-radius:50%;background:var(--s5)} #dots i.on{background:var(--accent)} #dots i.past{background:var(--s6)}
+  #cap{position:absolute;left:0;right:0;bottom:0;height:126px;padding:16px 48px;border-top:1px solid var(--border);background:var(--s1);
+       display:flex;flex-direction:column;justify-content:center;gap:8px}
+  #capText{font-size:30px;line-height:1.3;font-weight:600}
+  #capMore{font-size:19px;line-height:1.4;color:var(--muted)}
+  #capText code,#capMore code{font-family:var(--mono);font-size:.9em}
+  .kpa{color:var(--pa)} .kpb{color:var(--pb)} .kbad{color:var(--bad)} .kok{color:var(--ok)} .klock{color:var(--lockc)} .kacc{color:var(--accent)}
+  #items{position:absolute;inset:0}
+  svg#arrows{position:absolute;inset:0;width:1280px;height:720px;pointer-events:none;overflow:visible}
+  svg#arrows path{fill:none;stroke-width:4;stroke-linecap:round;transition:opacity .5s, stroke-dashoffset .9s ease}
+
+  /* items */
+  .it{position:absolute;left:0;top:0;transition:transform .75s cubic-bezier(.45,0,.2,1), opacity .45s, width .5s, height .5s}
+  .it.enter{opacity:0} .it.leave{opacity:0;pointer-events:none}
+  .it > *{width:100%;height:100%}
+  #frame.instant .it, #frame.instant svg#arrows path, #frame.instant .it *{transition:none!important;animation:none!important}
+  .bump{animation:bump .6s ease}
+  @keyframes bump{0%{transform:scale(1)}35%{transform:scale(1.08)}100%{transform:scale(1)}}
+  .t-plain{background:var(--panel);border-color:var(--border)!important}
+  .t-pa{border-color:var(--pa)!important;background:color-mix(in srgb,var(--pa) 12%,var(--panel))}
+  .t-pb{border-color:var(--pb)!important;background:color-mix(in srgb,var(--pb) 12%,var(--panel))}
+  .t-hot{border-color:var(--accent)!important;background:color-mix(in srgb,var(--accent) 14%,var(--panel))}
+  .t-bad{border-color:var(--bad)!important;background:color-mix(in srgb,var(--bad) 13%,var(--panel));color:var(--bad)}
+  .t-ok{border-color:var(--ok)!important;background:color-mix(in srgb,var(--ok) 13%,var(--panel));color:var(--ok)}
+  .t-lock{border-color:var(--lockc)!important;background:color-mix(in srgb,var(--lockc) 16%,var(--panel))}
+  .t-ghost{border-style:dashed!important;border-color:var(--s6)!important;background:transparent}
+  .t-zbad{border-style:dashed!important;border-color:var(--bad)!important;background:color-mix(in srgb,var(--bad) 5%,transparent)}
+  .t-zok{border-style:dashed!important;border-color:var(--ok)!important;background:color-mix(in srgb,var(--ok) 5%,transparent)}
+  .t-done{border-color:var(--s6)!important;background:var(--s4);color:var(--muted)}
+  .t-rail{background:var(--s6);border:0!important;border-radius:2px!important}
+  .bx{border:2px solid var(--border);border-radius:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:8px 12px;text-align:center}
+  .bx.top{justify-content:flex-start;padding-top:14px}
+  .bx .tt{font-size:24px;font-weight:700;line-height:1.15}
+  .bx .sb{font-size:17px;color:var(--muted);line-height:1.3}
+  .bx.mono .tt{font-family:var(--mono);font-size:21px}
+  .bx.left{align-items:flex-start;text-align:left;padding:12px 18px}
+  .bx svg{width:44px;height:44px;flex:none}
+  .cc{border:3px solid var(--border);border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center}
+  .cc .tt{font:800 40px/1 var(--sans)} .cc .sb{font-size:16px;color:var(--muted);margin-top:4px;text-align:center;line-height:1.2}
+  .cc.t-pa .tt{color:var(--pa)} .cc.t-pb .tt{color:var(--pb)}
+  .tk{border-radius:50%;border:2px solid #8a5200;background:radial-gradient(circle at 35% 30%,#ffe08a,#f6b93b);display:flex;align-items:center;justify-content:center;font:800 16px var(--mono);color:#4a2c00}
+  .tk.t-bad{background:var(--bad);border-color:var(--bad);color:#fff}
+  .tk.t-item{background:var(--pa);border-color:var(--pa);color:#fff;border-radius:12px}
+  html:not([data-theme=light]) .tk.t-item{color:#06121f}
+  .sl{border:2px solid var(--s6);border-radius:12px;display:flex;align-items:center;justify-content:center;font:700 26px var(--mono);position:relative;background:var(--s1)}
+  .sl i{position:absolute;bottom:-24px;left:0;right:0;text-align:center;font:500 14px var(--sans);color:var(--muted);font-style:normal}
+  .sl.t-full{border-color:var(--pa);background:color-mix(in srgb,var(--pa) 18%,var(--panel));color:var(--ink)}
+  .tx{line-height:1.25} .tx.serif{font-family:var(--serif);font-weight:500}
+  .cd{background:var(--s1);border:1px solid var(--border);border-radius:14px;padding:12px 0;display:flex;flex-direction:column}
+  .cd .h{font:700 13px var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);padding:0 18px 6px}
+  .cd .ln{font:500 19px/1.55 var(--mono);padding:0 18px;white-space:pre;border-left:5px solid transparent;transition:background .3s}
+  .cd .ln.hot{color:var(--accent);font-weight:700} .cd .ln.lock{color:var(--lockc);font-weight:700}
+  .cd .ln.bad{background:color-mix(in srgb,var(--bad) 15%,transparent);color:var(--bad)} .cd .ln.ok{background:color-mix(in srgb,var(--ok) 13%,transparent)}
+  .cd .ln.dim{opacity:.45}
+  .cd.sm .ln{font-size:16px;line-height:1.5}
+  .cd .ln.cur{background:color-mix(in srgb,var(--cc,var(--accent)) 18%,transparent);border-left-color:var(--cc,var(--accent))}
+  .cd .ln.slp{background:color-mix(in srgb,var(--bad) 16%,transparent);border-left-color:var(--bad);color:var(--bad)}
+  .pl{display:inline-flex;align-items:center;justify-content:center;gap:10px;border:2px solid var(--accent);border-radius:999px;padding:6px 20px;font:700 21px/1.2 var(--sans);background:var(--panel);white-space:nowrap;width:auto!important}
+  .pl.t-bad{color:var(--bad)} .pl.t-ok{color:var(--ok)} .pl.t-lock{color:var(--lockc)} .pl.t-pb{color:var(--pb)} .pl.t-ghost{color:var(--muted);text-decoration:line-through}
+  .pl sub{font-size:.7em}
+  .sm{border:2px solid var(--lockc);border-radius:14px;background:var(--s1);display:flex;align-items:center;gap:12px;padding:6px 14px}
+  .sm .n{font:700 19px var(--mono);color:var(--lockc)} .sm .v{font:800 34px/1 var(--mono)} .sm .s{font-size:14px;color:var(--muted);line-height:1.2}
+  .sm.t-hot{border-color:var(--accent)} .sm.t-hot .n{color:var(--accent)}
+  .jr{border:3px solid var(--accent);border-radius:18px 18px 48px 48px;background:color-mix(in srgb,var(--accent) 10%,var(--panel));display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
+  .jr .n{font:700 15px var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+  .jr .v{font:800 46px/1 var(--mono)}
+  .jr .tks{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;max-width:170px;min-height:30px}
+  .jr .tks b{width:28px;height:28px;border-radius:50%;border:2px solid #8a5200;background:radial-gradient(circle at 35% 30%,#ffe08a,#f6b93b)}
+  .jr .tks u{width:28px;height:28px;border-radius:50%;border:2px dashed var(--s6)}
+  .atm{border:3px solid var(--pc);border-radius:18px 18px 8px 8px;background:var(--s1);display:flex;flex-direction:column;align-items:center;gap:10px;padding:14px}
+  .atm .nm{font:800 22px var(--sans);color:var(--pc)}
+  .atm .scr{width:100%;border-radius:10px;background:#0f3a2f;color:#86f2c6;font:600 18px/1.35 var(--mono);padding:10px;text-align:center;display:flex;flex-direction:column}
+  .atm .scr b{font-size:26px}
+  .atm .bar{width:70%;height:8px;border-radius:4px;background:var(--s6)}
+  .atm .cash{display:flex;gap:6px;min-height:28px}
+  .atm .cash span{width:46px;height:26px;border-radius:4px;background:#3aa76d;border:1px solid #1f6f47;font:700 13px/24px var(--sans);color:#fff;text-align:center}
+  .atm .tag{font:700 15px var(--sans);color:var(--muted)} .atm .tag.bad{color:var(--bad)} .atm .tag.lock{color:var(--lockc)}
+  .ch{border-radius:6px;background:var(--muted)} .ch.t-lock{background:var(--lockc)} .ch.t-ok{background:var(--ok)}
+  .sbtn{width:100%;height:100%;border-radius:12px;border:2px solid var(--pc,var(--accent));background:var(--panel);color:var(--pc,var(--accent));font:700 19px var(--sans);cursor:pointer}
+  .sbtn:hover{background:color-mix(in srgb,var(--pc,var(--accent)) 12%,var(--panel))}
+  a.lk{text-decoration:none;color:var(--ink);cursor:pointer} a.lk:hover{box-shadow:0 0 0 3px var(--accent)}
+
+  /* ---- controls ---- */
+  #bar{display:flex;align-items:center;gap:8px;padding:10px 16px;border-top:1px solid var(--border);background:var(--bg);flex-wrap:wrap}
+  #bar button{background:var(--s4);color:var(--ink);border:1px solid var(--s6);border-radius:10px;padding:8px 12px;font:600 14px var(--sans);cursor:pointer;white-space:nowrap}
+  #bar button:hover{border-color:var(--accent)}
+  #bar button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent,#fff);min-width:92px}
+  #bar button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+  #prog{flex:1 1 260px;display:flex;gap:3px;height:22px;align-items:center;min-width:160px;cursor:pointer}
+  #prog .seg{position:relative;height:8px;border-radius:4px;background:var(--s5);overflow:hidden}
+  #prog .seg:hover{height:12px}
+  #prog .seg i{position:absolute;left:0;top:0;bottom:0;background:var(--accent)}
+  #where{font:600 13px var(--sans);color:var(--muted);white-space:nowrap;min-width:90px;text-align:right}
+  #menu{position:absolute;right:16px;bottom:64px;z-index:200;background:var(--panel);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow);padding:8px;display:none;max-height:70vh;overflow:auto;min-width:300px}
+  #menu.open{display:block}
+  #menu button{display:flex;width:100%;gap:10px;text-align:left;background:transparent;border:0;border-radius:8px;padding:9px 12px;color:var(--ink);font:500 15px var(--sans);cursor:pointer}
+  #menu button:hover,#menu button.on{background:var(--s3)}
+  #menu button b{color:var(--accent);min-width:22px}
+  #bar .textBtn{position:static;box-shadow:none}
+  #player:fullscreen{padding:0} #player:fullscreen #frame{border-radius:0}
+  #rot{display:none;position:absolute;left:0;right:0;bottom:10px;text-align:center;font-size:13px;color:var(--muted)}
+  @media (orientation:portrait) and (max-width:600px){ #rot{display:block} }
+  .help{font-size:12px;color:var(--muted);white-space:nowrap}
+  @media (max-width:760px){ .help{display:none} #bar{gap:6px;padding:8px} #bar button{padding:7px 9px} }
+</style>
+<link rel="stylesheet" href="os-theme.css">
+</head>
+<body>
+<header>
+  <a class="back" href="index.html">&larr; All visualizations</a>
+  <div><h1>Semaphores — Teaching mode</h1><div class="sub">An animated walk-through from the idea to the deadlock. Click the picture or press → to go on; Space plays it like a video.</div></div>
+</header>
+<div id="player">
+  <div id="viewport">
+    <div id="frame" role="region" aria-label="Lesson">
+      <div id="kick"></div><div id="dots"></div>
+      <svg id="arrows" viewBox="0 0 1280 720" aria-hidden="true"><defs id="marks"></defs></svg>
+      <div id="items"></div>
+      <div id="cap" aria-live="polite"><div id="capText"></div><div id="capMore" class="more"></div></div>
+    </div>
+    <div id="rot">Turn your phone sideways for a bigger picture.</div>
+  </div>
+  <div id="bar">
+    <button id="bChPrev" title="Previous chapter (Home)">⏮</button>
+    <button id="bPrev" title="Back one step (←)">◀</button>
+    <button id="bPlay" class="primary" title="Play / pause (Space)">▶ Play</button>
+    <button id="bNext" title="Next step (→)">▶</button>
+    <button id="bChNext" title="Next chapter">⏭</button>
+    <div id="prog" title="Jump to a chapter"></div>
+    <span id="where"></span>
+    <button id="bMenu" title="Chapters">☰ Chapters</button>
+    <button id="bVoice" aria-pressed="false" title="Read each step aloud (V)">🔈 Voice</button>
+    <span id="textSlot"></span>
+    <button id="bTheme" title="Light / dark"></button>
+    <button id="bFull" title="Full screen (F)">⛶</button>
+    <div id="menu" role="menu"></div>
+  </div>
+</div>
+
+<script>
+/* ======================================================================================
+   A tiny "explainer video" engine. Each chapter (scene) has a model, a list of beats and a view.
+   A beat is a list of steps (functions that change the model) played one after another;
+   the view turns the model into items (boxes, circles, slots, code, arrows ...) keyed by name,
+   so an item that exists before and after a step glides to its new place.
+   Going back rebuilds the model from the start of the chapter, without animation.
+   ====================================================================================== */
+const $=id=>document.getElementById(id);
+const C={acc:'var(--accent)',pa:'var(--pa)',pb:'var(--pb)',bad:'var(--bad)',ok:'var(--ok)',muted:'var(--muted)',lock:'var(--lockc)',ink:'var(--ink)'};
+
+/* ---- item constructors (positions in the 1280 x 720 frame) ---- */
+const box =(k,x,y,w,h,o={})=>({k,t:'box',x,y,w,h,...o});
+const circ=(k,cx,cy,r,label,o={})=>({k,t:'circ',x:cx-r,y:cy-r,w:2*r,h:2*r,label,...o});
+const tok =(k,x,y,o={})=>({k,t:'tok',x,y,w:o.s||40,h:o.s||40,...o});
+const slot=(k,x,y,w,h,content,o={})=>({k,t:'slot',x,y,w,h,content,...o});
+const txt =(k,x,y,w,text,o={})=>({k,t:'txt',x,y,w,h:o.h||null,text,...o});
+const code=(k,x,y,w,lines,o={})=>({k,t:'code',x,y,w,h:null,lines,...o});
+const pill=(k,x,y,text,o={})=>({k,t:'pill',x,y,w:null,h:null,text,...o});
+const sem =(k,x,y,name,val,o={})=>({k,t:'sem',x,y,w:o.w||170,h:o.h||70,name,val,...o});
+const jar =(k,x,y,name,val,o={})=>({k,t:'jar',x,y,w:o.w||210,h:o.h||200,name,val,...o});
+const arr =(k,pts,o={})=>({k,t:'arrow',pts,...o});
+const btn =(k,x,y,w,label,on,o={})=>({k,t:'btn',x,y,w,h:o.h||50,label,on,...o});
+const link=(k,x,y,w,h,href,title,sub)=>({k,t:'link',x,y,w,h,href,title,sub});
+const atm =(k,x,y,o)=>({k,t:'atm',x,y,w:280,h:250,...o});
+const chop=(k,cx,cy,rot,o={})=>({k,t:'chop',x:cx-38,y:cy-6,w:76,h:12,rot,...o});
+
+const ICON={
+  printer:'<svg viewBox="0 0 48 48"><rect x="12" y="6" width="24" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="3"/><rect x="5" y="17" width="38" height="18" rx="5" fill="currentColor" opacity=".25" stroke="currentColor" stroke-width="3"/><rect x="13" y="29" width="22" height="13" rx="2" fill="var(--panel)" stroke="currentColor" stroke-width="3"/></svg>',
+  lock:'<svg viewBox="0 0 48 48"><rect x="10" y="21" width="28" height="21" rx="5" fill="var(--lockc)"/><path d="M16 21 V14 Q24 3 32 14 V21" fill="none" stroke="var(--lockc)" stroke-width="5"/></svg>',
+  open:'<svg viewBox="0 0 48 48"><rect x="10" y="21" width="28" height="21" rx="5" fill="var(--s6)"/><path d="M16 21 V14 Q24 3 32 12" fill="none" stroke="var(--s6)" stroke-width="5"/></svg>'
+};
+
+/* ---- rendering ---- */
+const frame=$('frame'), layer=$('items'), svg=$('arrows');
+const live=new Map(), liveA=new Map();
+let instant=false;
+function esc(s){ return String(s); }
+function sigOf(sp){ return JSON.stringify(sp,(k,v)=>['x','y','w','h','on','rot'].includes(k)?undefined:v); }
+function inner(sp){
+  const tone=sp.tone||'plain';
+  switch(sp.t){
+    case 'box': return '<div class="bx t-'+tone+(sp.mono?' mono':'')+(sp.left?' left':'')+(sp.top?' top':'')+'"'+(sp.fs?' style="--fs:'+sp.fs+'px"':'')+'>'+(sp.icon?ICON[sp.icon]:'')+
+      (sp.title!=null?'<div class="tt"'+(sp.fs?' style="font-size:'+sp.fs+'px"':'')+'>'+sp.title+'</div>':'')+(sp.sub?'<div class="sb">'+sp.sub+'</div>':'')+'</div>';
+    case 'circ': return '<div class="cc t-'+tone+'"><div class="tt"'+(sp.fs?' style="font-size:'+sp.fs+'px"':'')+'>'+sp.label+'</div>'+(sp.sub?'<div class="sb">'+sp.sub+'</div>':'')+'</div>';
+    case 'tok': return '<div class="tk t-'+(sp.tone||'lock')+'">'+(sp.label||'')+'</div>';
+    case 'slot': return '<div class="sl t-'+tone+'">'+(sp.content||'')+(sp.idx!=null?'<i>'+sp.idx+'</i>':'')+'</div>';
+    case 'txt': return '<div class="tx'+(sp.serif?' serif':'')+'" style="font-size:'+(sp.size||24)+'px;color:'+(C[sp.color]||'var(--ink)')+';text-align:'+(sp.align||'left')+';font-weight:'+(sp.weight||500)+'">'+sp.text+'</div>';
+    case 'code': return '<div class="cd'+(sp.sm?' sm':'')+'" style="--cc:'+(C[sp.cc]||C.acc)+'">'+(sp.head?'<div class="h">'+sp.head+'</div>':'')+sp.lines.map((l,i)=>{
+        let c=(sp.mark&&sp.mark[i])||''; if(sp.cur===i) c+=' cur'; if(sp.slp===i) c+=' slp';
+        return '<div class="ln '+c+'">'+(l||' ')+'</div>'; }).join('')+'</div>';
+    case 'pill': return '<div class="pl t-'+(sp.tone||'hot')+'">'+sp.text+'</div>';
+    case 'sem': return '<div class="sm t-'+tone+'"><span class="n">'+sp.name+'</span><span class="v">'+sp.val+'</span>'+(sp.sub?'<span class="s">'+sp.sub+'</span>':'')+'</div>';
+    case 'jar': { let tk=''; for(let i=0;i<sp.val;i++) tk+='<b></b>'; if(!sp.val) tk='<u></u>';
+      return '<div class="jr"><span class="n">'+sp.name+'</span><span class="v">'+sp.label+'</span><div class="tks">'+tk+'</div></div>'; }
+    case 'btn': return '<button class="sbtn" style="--pc:'+(C[sp.c]||C.acc)+'">'+sp.label+'</button>';
+    case 'link': return '<a class="bx t-hot lk" href="'+sp.href+'"><div class="tt">'+sp.title+'</div><div class="sb">'+sp.sub+'</div></a>';
+    case 'atm': { let n=''; for(let i=0;i<sp.cash/20;i++) n+='<span>$20</span>';
+      return '<div class="atm" style="--pc:'+C[sp.c]+'"><div class="nm">'+sp.name+'</div><div class="scr"><span>withdraw $40</span><b>t = '+(sp.reg==null?'—':sp.reg)+'</b></div><div class="bar"></div><div class="cash">'+n+'</div><div class="tag '+(sp.tagc||'')+'">'+(sp.tag||'')+'</div></div>'; }
+    case 'chop': return '<div class="ch t-'+tone+'"></div>';
+  }
+  return '';
+}
+function draw(specs){
+  const seen=new Set(), seenA=new Set();
+  for(const sp of specs){
+    if(!sp) continue;
+    if(sp.t==='arrow'){ seenA.add(sp.k); drawArrow(sp); continue; }
+    seen.add(sp.k);
+    let rec=live.get(sp.k);
+    const sig=sigOf(sp);
+    if(!rec){
+      const el=document.createElement('div'); el.className='it'+(instant?'':' enter'); el.dataset.k=sp.k; layer.appendChild(el);
+      rec={el,sig:null}; live.set(sp.k,rec);
+      if(!instant) requestAnimationFrame(()=>requestAnimationFrame(()=>el.classList.remove('enter')));
+    }
+    const el=rec.el;
+    el.style.transform='translate('+sp.x+'px,'+sp.y+'px)'+(sp.rot?' rotate('+sp.rot+'deg)':'');
+    el.style.width=sp.w!=null?sp.w+'px':''; el.style.height=sp.h!=null?sp.h+'px':'';
+    if(rec.sig!==sig){
+      const changed=rec.sig!==null;
+      el.innerHTML=inner(sp); rec.sig=sig;
+      if(changed&&!instant&&sp.t!=='code'&&!sp.still&&el.firstElementChild) el.firstElementChild.classList.add('bump');
+    }
+    if(sp.t==='btn'){ const b=el.querySelector('button'); b.onclick=e=>{ e.stopPropagation(); sp.on(M); paint(); }; }
+    if(sp.t==='link'){ el.querySelector('a').onclick=e=>e.stopPropagation(); }
+  }
+  for(const [k,rec] of live){ if(!seen.has(k)){ live.delete(k); if(instant) rec.el.remove(); else { rec.el.classList.add('leave'); setTimeout(()=>rec.el.remove(),480); } } }
+  for(const [k,p] of liveA){ if(!seenA.has(k)){ liveA.delete(k); if(instant) p.remove(); else { p.style.opacity=0; setTimeout(()=>p.remove(),500); } } }
+}
+function pathOf(sp){
+  const P=sp.pts;
+  if(sp.curve&&P.length===2){ const [a,b]=P; const v=sp.curve==='v';
+    const d=v?Math.abs(b[1]-a[1])/2:Math.abs(b[0]-a[0])/2;
+    return v?'M'+a+' C'+a[0]+','+(a[1]+Math.sign(b[1]-a[1])*d)+' '+b[0]+','+(b[1]-Math.sign(b[1]-a[1])*d)+' '+b:
+             'M'+a+' C'+(a[0]+Math.sign(b[0]-a[0])*d)+','+a[1]+' '+(b[0]-Math.sign(b[0]-a[0])*d)+','+b[1]+' '+b; }
+  return 'M'+P.map(p=>p.join(',')).join(' L');
+}
+function drawArrow(sp){
+  const d=pathOf(sp), col=sp.c||'acc';
+  let p=liveA.get(sp.k);
+  const fresh=!p;
+  if(fresh){ p=document.createElementNS('http://www.w3.org/2000/svg','path'); svg.appendChild(p); liveA.set(sp.k,p); }
+  p.setAttribute('d',d); p.style.stroke=C[col]; p.style.strokeWidth=sp.wd||4;
+  p.setAttribute('marker-end',sp.head===false?'':'url(#m-'+col+')');
+  if(sp.dash){ p.style.strokeDasharray='12 9'; p.style.strokeDashoffset=0; if(fresh&&!instant){ p.style.opacity=0; requestAnimationFrame(()=>requestAnimationFrame(()=>p.style.opacity=1)); } else p.style.opacity=1; }
+  else if(fresh&&!instant){ const L=p.getTotalLength(); p.style.strokeDasharray=L; p.style.strokeDashoffset=L; p.getBoundingClientRect();
+    requestAnimationFrame(()=>{ p.style.strokeDashoffset=0; setTimeout(()=>{ if(liveA.get(sp.k)===p) p.style.strokeDasharray='none'; },950); }); }
+  else if(fresh||!p.style.strokeDasharray.includes(' ')){ p.style.strokeDasharray='none'; p.style.opacity=1; }
+}
+$('marks').innerHTML=Object.keys(C).map(k=>'<marker id="m-'+k+'" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0L10,5L0,10z" style="fill:'+C[k]+'"/></marker>').join('');
+
+/* ======================================================================================
+   THE LESSON
+   ====================================================================================== */
+const SC=[];
+const scene=(title,init,beats,view)=>SC.push({title,init,beats,view});
+const sub=s=>'<sub>'+s+'</sub>';
+const pos=(i,arr)=>arr[i];
+
+/* ---------- 1. Processes that work together ---------- */
+scene('Processes that work together', ()=>({s:0}), [
+  {cap:'Many programs are several processes working on one job.', more:'This lesson follows one story: two processes share data, things go wrong, and one small tool puts them right.', do:[m=>m.s=0]},
+  {cap:'A <b class="kpa">producer</b> makes items. A <b class="kpb">consumer</b> uses them.', more:'A compiler feeding an assembler, the front end and the back end of an app, a shell pipeline such as <code>ls | sort</code>.', do:[m=>m.s=1]},
+  {cap:'They hand the items over through <b class="kacc">shared memory</b>.', more:'The producer writes into a buffer and the consumer reads from it. Both see the same bytes.', do:[m=>m.s=2]},
+  {cap:'But the <b>scheduler</b> decides who runs, and for how long.', more:'Neither process knows how fast the other is. Any order of their steps can happen, so the code must be right for every order.', do:[m=>m.s=3]}
+], m=>{
+  if(m.s===0) return [txt('t1',140,210,1000,'Semaphores',{size:104,serif:1,align:'center'}), txt('t2',140,350,1000,'How cooperating processes stay in step',{size:34,color:'muted',align:'center'}),
+                      txt('t3',140,410,1000,'Operating Systems · Week 9',{size:22,color:'acc',align:'center',weight:700})];
+  const v=[circ('P',250,330,92,'P',{sub:'producer',tone:'pa'}), circ('C',1030,330,92,'C',{sub:'consumer',tone:'pb'})];
+  if(m.s===1) v.push(arr('pc',[[350,330],[925,330]],{c:'acc'}), txt('pcl',540,282,200,'items',{align:'center',color:'acc',weight:700}));
+  if(m.s>=2) v.push(box('mem',520,268,240,124,{title:'shared memory',sub:'buf[ ]',tone:'hot'}), arr('w',[[348,330],[512,330]],{c:'pa'}), arr('r',[[768,330],[932,330]],{c:'pb'}),
+                    txt('wl',360,290,140,'writes',{align:'center',color:'pa',weight:700,size:20}), txt('rl',780,290,140,'reads',{align:'center',color:'pb',weight:700,size:20}));
+  if(m.s>=3) v.push(box('sch',530,88,220,88,{title:'Scheduler',sub:'picks who runs'}), arr('s1',[[540,150],[320,250]],{c:'muted',dash:1}), arr('s2',[[740,150],[960,250]],{c:'muted',dash:1}),
+                    txt('q1',130,445,240,'fast? slow? paused?',{align:'center',color:'muted',size:20}), txt('q2',910,445,240,'fast? slow? paused?',{align:'center',color:'muted',size:20}));
+  return v;
+});
+
+/* ---------- 2. Two rules ---------- */
+scene('Two rules for a correct hand-off', ()=>({s:0}), [
+  {cap:'Each hand-off is a pair of events: send'+sub('i')+' by the producer, rcv'+sub('i')+' by the consumer.', more:'Item 1 is sent, then received; item 2 is sent, then received; and so on.', do:[m=>m.s=0]},
+  {cap:'Rule 1: an item cannot be received before it was sent.', more:'Every send'+sub('i')+' must come before its rcv'+sub('i')+'. Otherwise the consumer reads something that is not there yet.', do:[m=>m.s=1]},
+  {cap:'Rule 2: with one shared cell, the next send must wait until the item was received.', more:'Every rcv'+sub('i')+' must come before send'+sub('i+1')+'. Otherwise the producer overwrites an item nobody has read.', do:[m=>m.s=2]},
+  {cap:'Each rule says one event must come before another: a <b class="kacc">precedence constraint</b>.', more:'We write a ≺ b, “a precedes b”. Synchronization is the job of enforcing such constraints.', do:[m=>m.s=3]}
+], m=>{
+  const v=[txt('lp',40,180,170,'Producer',{color:'pa',weight:800,size:24}), txt('lc',40,400,170,'Consumer',{color:'pb',weight:800,size:24}),
+           box('rp',200,196,1030,4,{tone:'rail'}), box('rc',200,416,1030,4,{tone:'rail'})];
+  for(let i=1;i<=3;i++){ const x=230+(i-1)*320;
+    v.push(box('s'+i,x,168,140,60,{title:'send'+sub(i),tone:'pa',mono:1}), box('c'+i,x+160,388,140,60,{title:'rcv'+sub(i),tone:'pb',mono:1}));
+    if(m.s>=1) v.push(arr('a'+i,[[x+70,232],[x+230,384]],{c:'acc'}));
+    if(m.s>=2&&i<3) v.push(arr('b'+i,[[x+260,384],[x+360,232]],{c:'pb',dash:1}));
+  }
+  if(m.s>=1) v.push(pill('r1',230,500,'Rule 1:  send'+sub('i')+' ≺ rcv'+sub('i')));
+  if(m.s>=2) v.push(pill('r2',660,500,'Rule 2:  rcv'+sub('i')+' ≺ send'+sub('i+1'),{tone:'pb'}));
+  if(m.s>=3) v.push(txt('pc',240,84,800,'a ≺ b  means  “a precedes b”',{size:30,align:'center',weight:700,color:'acc'}));
+  return v;
+});
+
+/* ---------- 3. What goes wrong ---------- */
+scene('What goes wrong without them', ()=>({cell:null,cellT:'plain',got:null,A:null,B:null,lost:false,p1:false,p2:false,run:''}), [
+  {cap:'One shared cell between them. Now let the scheduler pick a bad order.', do:[m=>{}]},
+  {cap:'The consumer runs first and reads a cell nobody wrote: <b class="kbad">garbage</b>.', more:'Rule 1 is broken: rcv'+sub('1')+' happened before send'+sub('1')+'.', dt:900,
+   do:[m=>{m.run='C'}, m=>{m.got='?';m.cellT='bad'}, m=>{m.p1=true}]},
+  {cap:'Now the producer runs twice. <b class="kbad">A is overwritten</b> before anyone read it.', more:'Rule 2 is broken: send'+sub('2')+' happened before rcv'+sub('1')+'.', dt:850,
+   do:[m=>{m.got=null;m.cellT='plain';m.run='P';m.A='P'}, m=>{m.A='cell';m.cell='A'}, m=>{m.B='P'}, m=>{m.B='cell';m.A='lost';m.lost=true;m.cellT='bad'}, m=>{m.p2=true}]},
+  {cap:'Both rules can break, because nothing in the code enforces them.', more:'Whether it works depends on luck: on the order the scheduler happens to choose.', do:[m=>{m.run=''}]}
+], m=>{
+  const v=[circ('P',210,300,88,'P',{sub:m.run==='P'?'running':'producer',tone:'pa'}), circ('C',1070,300,88,'C',{sub:m.run==='C'?'running':'consumer',tone:'pb'}),
+           slot('cell',580,250,120,100,'',{tone:m.cellT}), txt('cl',540,360,200,'shared cell',{align:'center',color:'muted',size:18})];
+  const at={P:[270,280],cell:[620,280],lost:[620,470]};
+  if(m.A) v.push(tok('iA',at[m.A][0],at[m.A][1],{label:'A',tone:m.A==='lost'?'bad':'item'}));
+  if(m.B) v.push(tok('iB',at[m.B][0],at[m.B][1],{label:'B',tone:'item'}));
+  if(m.lost) v.push(box('lostb',540,450,200,80,{tone:'zbad'}), txt('lostl',540,535,200,'destroyed',{align:'center',color:'bad',size:18,weight:700}));
+  if(m.got) v.push(tok('g',1050,410,{label:'?',tone:'bad'}), txt('gl',960,455,220,'got garbage',{align:'center',color:'bad',size:18,weight:700}));
+  if(m.p1) v.push(pill('pp1',120,90,'✗ rule 1 broken',{tone:'bad'}));
+  if(m.p2) v.push(pill('pp2',900,90,'✗ rule 2 broken',{tone:'bad'}));
+  return v;
+});
+
+/* ---------- 4. A buffer gives slack ---------- */
+const N=4;
+scene('A buffer gives slack', ()=>({buf:[null,null,null,null],in:0,out:0,got:[],rule:false,code:false}), [
+  {cap:'Give them a ring of N slots (here N = 4). The producer writes at <b class="kpa">in</b>, the consumer reads at <b class="kpb">out</b>.', more:'Both indexes wrap around: in = (in + 1) % N.', do:[m=>{}]},
+  {cap:'The producer can now run ahead…', dt:700, do:[0,1,2].map(i=>m=>{m.buf[i]='c'+i;m.in=i+1;})},
+  {cap:'…and the consumer catches up later, in the same order: first in, first out.', dt:700, do:[m=>{m.got.push(m.buf[0]);m.buf[0]=null;m.out=1;}]},
+  {cap:'Rule 2 relaxes: the producer may be up to N items ahead.', more:'Before, rcv'+sub('i')+' ≺ send'+sub('i+1')+'. With N slots, rcv'+sub('i')+' ≺ send'+sub('i+N')+'.', do:[m=>m.rule=true]},
+  {cap:'But this code enforces neither rule. Nothing stops a read from an empty slot, or a write over a full one.', more:'We need a tool that can make a process wait.', do:[m=>m.code=true]}
+], m=>{
+  const v=[circ('P',170,300,76,'P',{sub:'producer',tone:'pa'}), circ('C',1110,300,76,'C',{sub:'consumer',tone:'pb'})];
+  for(let i=0;i<N;i++) v.push(slot('s'+i,442+i*104,250,92,92,m.buf[i]||'',{tone:m.buf[i]?'full':'plain',idx:i}));
+  v.push(txt('in',442+(m.in%N)*104,206,92,'in ▼',{align:'center',color:'pa',weight:800,size:20}), txt('out',442+(m.out%N)*104,370,92,'out ▲',{align:'center',color:'pb',weight:800,size:20}));
+  v.push(arr('pw',[[250,296],[430,296]],{c:'pa'}), arr('cr',[[858,296],[1030,296]],{c:'pb'}));
+  if(m.got.length) v.push(txt('got',1010,390,200,'got: '+m.got.join(', '),{align:'center',color:'pb',weight:700,size:20}));
+  if(m.rule) v.push(pill('old',300,96,'rcv'+sub('i')+' ≺ send'+sub('i+1'),{tone:'ghost'}), pill('new',700,96,'rcv'+sub('i')+' ≺ send'+sub('i+N'),{tone:'pb'}));
+  if(m.code) v.push(code('cs',180,420,430,['send(c) {','  buf[in] = c;','  in = (in + 1) % N;','}'],{head:'producer'}),
+                    code('cr2',670,420,430,['rcv() {','  c = buf[out];','  out = (out + 1) % N;','}'],{head:'consumer'}));
+  return v;
+});
+
+/* ---------- 5. The semaphore ---------- */
+const zone={out:[60,360],slp:[470,360],in:[880,360]};
+function placeProcs(m){ const by={out:[],slp:[],in:[]}; for(const p of ['P1','P2','P3']) by[m.ps[p]].push(p);
+  const v=[]; for(const z in by) by[z].forEach((p,i)=>{ const [x,y]=zone[z]; v.push(box(p,x+18+(i%2)*165,y+52+Math.floor(i/2)*70,150,56,{title:p,tone:z==='slp'?'bad':z==='in'?'ok':'pa'})); });
+  return v; }
+scene('The semaphore', ()=>({S:2,ps:{P1:'out',P2:'out',P3:'out'},q:[],g:false}), [
+  {cap:'A <b class="kacc">semaphore</b> is an integer that is never below 0, plus two operations.', more:'Edsger Dijkstra proposed it in the 1960s. After it is set, only wait() and signal() may change it, and the operating system makes each of them atomic.', do:[m=>{}]},
+  {cap:'<b>wait(S)</b>: if S &gt; 0, take one and go on.', more:'P1 calls wait(S). S was 2, so it becomes 1 and P1 continues.', do:[m=>{m.S--;m.ps.P1='in'}]},
+  {cap:'When S = 0, wait() puts the process to <b class="kbad">sleep</b>. A sleeping process uses no CPU.', more:'P2 takes the last one. P3 finds S = 0 and is put on the semaphore’s queue.', dt:1000, do:[m=>{m.S--;m.ps.P2='in'}, m=>{m.ps.P3='slp';m.q.push('P3')}]},
+  {cap:'<b>signal(S)</b>: give one back. If someone is asleep, wake them instead.', more:'P1 leaves and signals. P3 was waiting, so it wakes up and goes in; S stays 0.', dt:1000, do:[m=>{m.ps.P1='out'}, m=>{m.ps.P3='in';m.q.shift()}]},
+  {cap:'Started at K, the (i+K)-th wait() passes only after the i-th signal().', more:'In older texts: P(s) for wait (Dutch “proberen”, to try) and V(s) for signal (“verhogen”, to raise).', do:[m=>{m.g=true}]}
+], m=>{
+  const v=[jar('jar',535,88,'semaphore S',m.S,{label:'S = '+m.S}),
+           box('def',60,96,420,180,{title:'an integer ≥ 0',sub:'changed only by wait() and signal(), each one atomic',top:1}),
+           code('ops',820,96,400,['wait(S):','  if S > 0: S = S − 1','  else: sleep','signal(S):','  if someone sleeps: wake one','  else: S = S + 1'],{}),
+           box('zo',zone.out[0],zone.out[1],340,210,{tone:'ghost',title:'',sub:'outside',top:1}), box('zs',zone.slp[0],zone.slp[1],340,210,{tone:'zbad',title:'',sub:'asleep in wait()',top:1}),
+           box('zi',zone.in[0],zone.in[1],340,210,{tone:'zok',title:'',sub:'inside',top:1}), ...placeProcs(m)];
+  if(m.g) v.push(pill('gu',300,300,'signal(S)'+sub('i')+' ≺ wait(S)'+sub('i+K')), txt('pv',700,306,480,'P() = wait  ·  V() = signal',{size:22,color:'muted',weight:700}));
+  return v;
+});
+
+/* ---------- 6. Pattern 1: force an order ---------- */
+function laneItems(m){
+  const v=[], P=['A1','A2',m.rec?'sig':null,'A3','A4','A5'].filter(Boolean), Q=['B1','B2','B3',m.rec?'wt':null,'B4','B5'].filter(Boolean);
+  const name={sig:'signal(s)',wt:'wait(s)'};
+  const tone=k=>m.st[k]==='done'?'done':m.st[k]==='slp'?'bad':m.st[k]==='woke'?'ok':(k==='sig'||k==='wt')?'hot':k[0]==='A'?'pa':'pb';
+  P.forEach((k,i)=>v.push(box(k,170,140+i*62,260,50,{title:(name[k]||k)+(m.st[k]==='done'?'  ✓':''),tone:tone(k),mono:1})));
+  Q.forEach((k,i)=>v.push(box(k,610,140+i*62,260,50,{title:(name[k]||k)+(m.st[k]==='done'||m.st[k]==='woke'?'  ✓':m.st[k]==='slp'?'  zz':''),tone:tone(k),mono:1})));
+  v.push(txt('hp',170,92,260,'Process A',{align:'center',color:'pa',weight:800}), txt('hq',610,92,260,'Process B',{align:'center',color:'pb',weight:800}));
+  const y=(arr,k)=>140+arr.indexOf(k)*62+25;
+  if(!m.rec) v.push(arr('goal',[[432,y(P,'A2')],[606,y(Q,'B4')]],{c:'acc',dash:1,curve:'h'}), txt('gl',880,y(Q,'B4')-16,300,'A2 ≺ B4',{color:'acc',weight:800,size:28}));
+  else v.push(arr('goal',[[432,y(P,'sig')],[606,y(Q,'wt')]],{c:'acc',curve:'h'}));
+  return v;
+}
+scene('Pattern 1: force an order', ()=>({rec:false,st:{},s:0,panels:false}), [
+  {cap:'Goal: statement A2 must finish before B4 starts.', more:'A and B are two processes. Without help, B4 might run first.', do:[m=>{}]},
+  {cap:'Recipe: start s at 0, <b class="kacc">signal(s)</b> at the tail of the arrow, <b class="kacc">wait(s)</b> at its head.', more:'signal right after A2; wait right before B4.', do:[m=>m.rec=true]},
+  {cap:'B gets there first and sleeps in wait(s). It wakes only when A signals.', more:'So A2 always finishes before B4, whatever order the scheduler picks.', dt:650,
+   do:[m=>m.st.B1='done', m=>m.st.B2='done', m=>m.st.B3='done', m=>m.st.wt='slp', m=>m.st.A1='done', m=>m.st.A2='done', m=>{m.st.sig='done';m.st.wt='woke'}, m=>m.st.B4='done']},
+  {cap:'One tool, many orders. The starting value picks the job.', more:'B before C: S = 0. No overlap: S = 1 around both blocks. Two arrows that cross: two semaphores at 0, each process signals first, then waits.', do:[m=>m.panels=true]}
+], m=>{
+  if(m.panels){ const P=(k,x,t,s,a,b)=>[box(k,x,96,360,420,{tone:'plain',title:t,sub:s,top:1}), code(k+'a',x+18,200,156,a,{mark:a.map(l=>/wait|signal/.test(l)?'hot':'')}), code(k+'b',x+186,200,156,b,{mark:b.map(l=>/wait|signal/.test(l)?'hot':'')})];
+    return [...P('p1',60,'B before C','S = 0',['A;','B;','signal(S);'],['wait(S);','C;','D;']), ...P('p2',460,'no overlap','S = 1',['wait(S);','A;','B;','signal(S);'],['wait(S);','C;','D;','signal(S);']),
+            ...P('p3',860,'A ≺ D and C ≺ B','S = 0, T = 0',['A;','signal(S);','wait(T);','B;'],['C;','signal(T);','wait(S);','D;'])]; }
+  const v=laneItems(m);
+  if(m.rec) v.push(sem('sv',960,140,'s',m.st.sig==='done'||!m.st.wt?0:0,{w:200,sub:m.st.wt==='slp'?'B asleep':''}),
+                   pill('r1',940,240,'① s = 0'), pill('r2',940,300,'② signal at the tail'), pill('r3',940,360,'③ wait at the head'));
+  return v;
+});
+
+/* ---------- 7. Pattern 2: a pool ---------- */
+const PX={P1:170,P2:390,P3:610,P4:830}, PR=[330,560,790];
+scene('Pattern 2: a pool of K', ()=>({S:3,use:{P1:null,P2:null,P3:null,P4:null},slp:false}), [
+  {cap:'Three identical printers. Start the semaphore at K = 3.', more:'Any process may use any printer, but only three at a time.', do:[m=>{}]},
+  {cap:'Each wait() takes one. The value is the number still free.', dt:750, do:['P1','P2','P3'].map((p,i)=>m=>{m.use[p]=i;m.S--;})},
+  {cap:'A fourth process finds S = 0 and <b class="kbad">sleeps</b>.', do:[m=>m.slp=true]},
+  {cap:'signal() returns a printer and wakes the sleeper. Invariant: <b class="kacc">S = printers left in the pool</b>.', dt:1000, do:[m=>{m.use.P2=null}, m=>{m.use.P4=1;m.slp=false}]}
+], m=>{
+  const v=[jar('jar',60,96,'printers',m.S,{label:'S = '+m.S,w:200,h:190})];
+  PR.forEach((x,i)=>v.push(box('pr'+i,x,96,170,100,{title:'Printer '+(i+1),icon:'printer',tone:Object.values(m.use).includes(i)?'hot':'plain',fs:20})));
+  for(const p in PX){ const u=m.use[p];
+    if(u!=null) v.push(box(p,PR[u]+10,220,150,56,{title:p,tone:'ok'}));
+    else if(p==='P4'&&m.slp) v.push(box(p,1050,220,150,56,{title:p,tone:'bad'}), txt('zz',1040,285,170,'asleep',{align:'center',color:'bad',weight:700,size:20}));
+    else v.push(box(p,PX[p],470,150,56,{title:p,tone:'pa'})); }
+  v.push(txt('wait',170,430,800,'waiting to print',{color:'muted',size:18}));
+  return v;
+});
+
+/* ---------- 8. Enforce the rules on the buffer ---------- */
+const PC1=['send(c) {','  buf[in] = c;','  in = (in+1) % N;','  signal(chars);','}'], CC1=['rcv() {','  wait(chars);','  c = buf[out];','  out = (out+1) % N;','  return c;','}'];
+const PC2=['send(c) {','  wait(space);','  buf[in] = c;','  in = (in+1) % N;','  signal(chars);','}'], CC2=['rcv() {','  wait(chars);','  c = buf[out];','  out = (out+1) % N;','  signal(space);','  return c;','}'];
+scene('Enforce the rules on the buffer', ()=>({v2:false,buf:[null,null,null,null],in:0,out:0,chars:0,space:4,pc:null,cc:null,ps:false,cs:false,got:[],bad:null,pills:false}), [
+  {cap:'Rule 1 first: a semaphore <b class="klock">chars = 0</b> counts the items in the buffer.', more:'The consumer waits on chars before it reads; the producer signals chars after it writes.', do:[m=>{}]},
+  {cap:'The consumer runs first and sleeps until an item exists. <b class="kok">Rule 1 holds.</b>', dt:850,
+   do:[m=>{m.cc=1;m.cs=true}, m=>{m.pc=1;m.buf[0]='A'}, m=>{m.pc=2;m.in=1}, m=>{m.pc=3;m.cs=false;m.cc=2}, m=>{m.pc=null;m.got.push('A');m.buf[0]=null}, m=>{m.cc=3;m.out=1}, m=>{m.cc=null}]},
+  {cap:'But nothing stops the producer writing N + 1 items. <b class="kbad">B is overwritten.</b>', more:'Rule 2 is still not enforced: the producer wraps around onto an item nobody read.', dt:700,
+   do:['B','C','D','E'].map((x,i)=>m=>{m.pc=1;m.buf[(1+i)%4]=x;m.in=(2+i)%4;m.chars++;}).concat([m=>{m.buf[1]='F';m.bad=1;m.in=2;m.chars++;}])},
+  {cap:'Add <b class="klock">space = N</b>: it counts free slots, and a full buffer puts the producer to sleep. <b class="kok">Rule 2 holds.</b>', dt:850,
+   do:[m=>{Object.assign(m,{v2:true,buf:['A','B','C','D'],in:0,out:0,chars:4,space:0,bad:null,got:[],pc:1,ps:true,cc:null})},
+       m=>{m.cc=1;m.chars--}, m=>{m.cc=2;m.got.push('A');m.buf[0]=null}, m=>{m.cc=3;m.out=1}, m=>{m.cc=4;m.ps=false;m.pc=2}, m=>{m.cc=null;m.buf[0]='E'}, m=>{m.pc=3;m.in=1}, m=>{m.pc=4;m.chars++}, m=>{m.pc=null}]},
+  {cap:'Two semaphores, two precedence rules. This works for one producer and one consumer.', more:'chars enforces send'+sub('i')+' ≺ rcv'+sub('i')+'; space enforces rcv'+sub('i')+' ≺ send'+sub('i+N')+'.', do:[m=>m.pills=true]}
+], m=>{
+  const P=m.v2?PC2:PC1, Q=m.v2?CC2:CC1, mk=a=>a.map(l=>/chars|space/.test(l)?'lock':'');
+  const v=[txt('lp',60,86,380,'Producer',{color:'pa',weight:800}), txt('lc',860,86,380,'Consumer',{color:'pb',weight:800}),
+    code('pcd',60,124,380,P,{mark:mk(P),cur:m.ps?null:m.pc,slp:m.ps?m.pc:null,cc:'pa'}), code('ccd',860,124,380,Q,{mark:mk(Q),cur:m.cs?null:m.cc,slp:m.cs?m.cc:null,cc:'pb'})];
+  for(let i=0;i<4;i++) v.push(slot('b'+i,474+i*84,160,72,72,m.buf[i]||'',{tone:m.bad===i?'bad':m.buf[i]?'full':'plain',idx:i}));
+  v.push(txt('in',474+(m.in%4)*84,124,72,'in ▼',{align:'center',color:'pa',weight:800,size:17}), txt('out',474+(m.out%4)*84,258,72,'out ▲',{align:'center',color:'pb',weight:800,size:17}));
+  v.push(sem('chars',470,300,'chars',m.chars,{w:160}));
+  if(m.v2) v.push(sem('space',650,300,'space',m.space,{w:160}));
+  if(m.got.length) v.push(txt('got',860,410,380,'consumer got: '+m.got.join(', '),{color:'pb',weight:700,size:20,align:'center'}));
+  if(m.bad!=null) v.push(pill('ov',486,400,'✗ overflow: B destroyed',{tone:'bad'}));
+  if(m.pills) v.push(pill('q1',440,410,'chars: send'+sub('i')+' ≺ rcv'+sub('i'),{tone:'lock'}), pill('q2',440,470,'space: rcv'+sub('i')+' ≺ send'+sub('i+N'),{tone:'lock'}));
+  return v;
+});
+
+/* ---------- 9 and 10. Two at once / one at a time (the ATMs) ---------- */
+const ATM_PLAIN=['t = balance;','t = t − 40;','balance = t;','hand out $40;'];
+const ATM_LOCK=['wait(lock);',...ATM_PLAIN,'signal(lock);'];
+const atmInit=lock=>({bal:300,t:[null,null],pc:[0,0],cash:[0,0],last:null,lock,lk:1,held:null,slp:null,hit:false,mode:'',defs:false});
+function atmStep(m,i){
+  const L=m.lock?ATM_LOCK:ATM_PLAIN; if(m.pc[i]>=L.length||m.slp===i) return;
+  const op=L[m.pc[i]]; m.last=i; m.hit=false;
+  if(op.startsWith('wait')){ if(m.lk>0){ m.lk--; m.held=i; m.pc[i]++; } else { m.slp=i; return; } }
+  else if(op.startsWith('signal')){ m.pc[i]++; if(m.slp!=null){ const j=m.slp; m.slp=null; m.held=j; m.pc[j]++; } else { m.lk++; m.held=null; } }
+  else { if(op.startsWith('t = b')) m.t[i]=m.bal; else if(op.startsWith('t = t')) m.t[i]-=40; else if(op.startsWith('bal')){ m.bal=m.t[i]; m.hit=true; } else m.cash[i]+=40; m.pc[i]++; }
+}
+function atmView(m){
+  const L=m.lock?ATM_LOCK:ATM_PLAIN, done=i=>m.pc[i]>=L.length;
+  const tag=i=>m.slp===i?['asleep in wait(lock)','bad']:m.held===i&&m.lock?['holds the lock','lock']:done(i)?['done','']:['',''];
+  const v=[atm('A1',80,110,{name:'ATM 1',c:'pa',reg:m.t[0],cash:m.cash[0],tag:tag(0)[0],tagc:tag(0)[1]}), atm('A2',920,110,{name:'ATM 2',c:'pb',reg:m.t[1],cash:m.cash[1],tag:tag(1)[0],tagc:tag(1)[1]}),
+           box('bank',500,112,280,138,{title:'<span style="font:800 50px var(--mono)">$'+m.bal+'</span>',sub:'balance of account 7310',tone:m.hit?'lock':'hot'})];
+  const fin=done(0)&&done(1);
+  if(m.lock&&!fin) v.push(sem('lk',555,262,'lock',m.lk,{w:170,sub:m.held!=null?'ATM '+(m.held+1):'free'}));
+  if(!m.defs){ const mark=L.map((l,k)=>l.startsWith('wait')||l.startsWith('signal')?'lock':'');
+    v.push(code('cd',420,m.lock?346:314,440,L,{mark,head:'each ATM runs',cur:m.last!=null&&m.pc[m.last]>0?m.pc[m.last]-1:null,cc:m.last===1?'pb':'pa'})); }
+  if(fin&&!m.defs){ const ok=m.bal===220, tx=ok?'✓ $80 out, balance $220':'✗ $80 out, balance down only $'+(300-m.bal);
+    v.push(pill('res',Math.round(640-(tx.length*11.5+44)/2),258,tx,{tone:ok?'ok':'bad'})); }
+  return v;
+}
+scene('A new problem: two at once', ()=>atmInit(false), [
+  {cap:'You and a friend take $40 each from the same account, at the same moment, on two ATMs.', do:[m=>{}]},
+  {cap:'<code>balance = balance − 40</code> looks like one step. The CPU does three: read, subtract, write.', more:'The ATM reads the balance into a register t, subtracts, and writes t back.', do:[m=>m.mode='code']},
+  {cap:'One after the other: $80 handed out, balance $220. <b class="kok">Correct.</b>', dt:520, do:[0,0,0,0,1,1,1,1].map(i=>m=>atmStep(m,i))},
+  {cap:'Interleaved: both read 300 before either writes. <b class="kbad">One withdrawal is lost.</b>', more:'Each ATM is correct on its own. The interleaving is not.', dt:620,
+   do:[m=>Object.assign(m,atmInit(false))].concat([0,1,0,1,0,1,0,1].map(i=>m=>atmStep(m,i)))},
+  {cap:'Your turn: you are the scheduler. Find a wrong order, then a right one.', more:'Click ATM 1 or ATM 2 to run its next line. Reset to start again.', hold:9000,
+   do:[m=>{Object.assign(m,atmInit(false));m.play=true;}]},
+  {cap:'These lines are a <b class="kacc">critical section</b>. Two of them must never overlap: <b class="kacc">mutual exclusion</b>.', more:'a ◇ b: a before b, or b before a, but never mixed.', do:[m=>{m.play=false;m.defs=true}]}
+], m=>{
+  const v=atmView(m);
+  if(m.play) v.push(btn('go1',120,432,200,'Run ATM 1 ▸',mm=>atmStep(mm,0),{c:'pa'}), btn('go2',960,432,200,'Run ATM 2 ▸',mm=>atmStep(mm,1),{c:'pb'}),
+                    btn('rs',120,500,200,'↻ Reset',mm=>Object.assign(mm,atmInit(false),{play:true}),{c:'muted'}));
+  if(m.defs) v.push(box('d1',120,330,500,190,{title:'Critical section',sub:'code that changes shared data: here, read → subtract → write the balance'}),
+                    box('d2',660,330,500,190,{title:'Mutual exclusion',sub:'at most one process inside its critical section: a before b, or b before a',tone:'hot'}));
+  return v;
+});
+scene('Pattern 3: one at a time', ()=>Object.assign(atmInit(true),{gran:false,race:0,final:false}), [
+  {cap:'A semaphore that starts at <b class="klock">1</b> is a lock: wait(lock) before the critical section, signal(lock) after.', do:[m=>{}]},
+  {cap:'ATM 2 sleeps until ATM 1 signals. The balance always ends at <b class="kok">$220</b>.', dt:600, do:[0,1,0,0,0,0,0,1,1,1,1,1].map(i=>m=>atmStep(m,i))},
+  {cap:'How big should a lock be? One for the bank is safe but slow; one per account runs different accounts in parallel.', more:'This choice is called the granularity of the lock.', do:[m=>m.gran=true]},
+  {cap:'The same bug hits the buffer when there are <b>two producers</b>: both write at the same <code>in</code>.', more:'P1 writes A into slot 0; P2 writes X into slot 0 before P1 moves in. A is gone, and slot 1 stays empty.', dt:800,
+   do:[m=>{m.gran=false;m.race=1}, m=>m.race=2, m=>m.race=3, m=>m.race=4]},
+  {cap:'The full solution: three semaphores, two kinds of job.', more:'chars and space order the producer and the consumer; lock lets one process at a time change in, out and the buffer.', do:[m=>{m.race=0;m.final=true}]}
+], m=>{
+  if(m.final){ const P=['send(c) {','  wait(space);','  wait(lock);','  buf[in] = c;','  in = (in+1) % N;','  signal(lock);','  signal(chars);','}'],
+                     Q=['rcv() {','  wait(chars);','  wait(lock);','  c = buf[out];','  out = (out+1) % N;','  signal(lock);','  signal(space);','  return c;','}'];
+    const mk=a=>a.map(l=>/lock/.test(l)?'lock':/chars|space/.test(l)?'hot':'');
+    return [txt('lp',80,84,480,'Producer',{color:'pa',weight:800}), txt('lc',720,84,480,'Consumer',{color:'pb',weight:800}),
+            code('pf',80,120,480,P,{mark:mk(P)}), code('qf',720,120,480,Q,{mark:mk(Q)}),
+            pill('o1',150,450,'chars, space  →  order between the two'), pill('o2',660,450,'lock  →  one at a time',{tone:'lock'})]; }
+  if(m.gran){ const P=(k,x,t,one)=>[box(k,x,100,520,440,{title:t,top:1,tone:'plain'}),
+       box(k+'a',x+40,190,200,90,{title:'7310',sub:'ATM 1 inside',tone:'ok'}), box(k+'b',x+280,190,200,90,{title:'8420',sub:one?'ATM 2 waits':'ATM 2 inside',tone:one?'bad':'ok'}),
+       ...(one?[box(k+'l',x+200,320,120,90,{icon:'lock',tone:'lock',title:'',sub:'one lock'})]:[box(k+'l1',x+80,320,120,90,{icon:'lock',tone:'lock',sub:'lock[7310]'}),box(k+'l2',x+320,320,120,90,{icon:'lock',tone:'lock',sub:'lock[8420]'})]),
+       pill(k+'p',x+(one?95:110),460,one?'safe, but serial':'safe and parallel',{tone:one?'pb':'ok'})];
+    return [...P('g1',80,'One lock for the bank',true), ...P('g2',680,'One lock per account',false)]; }
+  if(m.race){ const v=[box('P1',100,170,190,70,{title:'P1 makes A',tone:'pa'}), box('P2',100,330,190,70,{title:'P2 makes X',tone:'pb'})];
+    const s0=m.race>=2?'X':m.race>=1?'A':'', inV=m.race>=4?2:m.race>=3?1:0;
+    for(let i=0;i<4;i++) v.push(slot('r'+i,420+i*104,240,92,92,i===0?s0:'',{tone:i===0&&s0?(m.race>=2?'bad':'full'):'plain',idx:i}));
+    v.push(txt('rin',420+inV*104,196,92,'in ▼',{align:'center',color:'pa',weight:800,size:20}),
+           arr('ra',[[294,205],[440,262]],{c:'pa'}));
+    if(m.race>=2) v.push(arr('rb',[[294,365],[440,312]],{c:'pb'}), tok('lostA',890,250,{label:'A',tone:'bad'}), txt('lostl',860,300,200,'A destroyed',{color:'bad',weight:700,size:20}));
+    if(m.race>=4) v.push(pill('rp',420,420,'✗ slot 1 empty, yet in = 2',{tone:'bad'}));
+    return v; }
+  return atmView(m);
+});
+
+/* ---------- 11. The dark side: deadlock ---------- */
+const TA=[540,130], TB=[540,430];
+function xferView(m){
+  const v=[circ('T1',190,350,86,'T1',{sub:m.fix?'7310 → 8420':'7310 → 8420<br>$50',tone:m.dead?'bad':m.fix&&m.t1==='both'?'ok':'pa',fs:34}),
+           circ('T2',1090,350,86,'T2',{sub:m.fix?'8420 → 7310':'8420 → 7310<br>$30',tone:m.dead?'bad':'pb',fs:34})];
+  const held=a=>m.h[a]; const acc=(k,p,n,bal)=>box(k,p[0],p[1],200,110,{title:n,sub:'$'+bal+' · '+(held(n)?'locked by '+held(n):'lock free'),tone:held(n)?'lock':'plain',icon:held(n)?'lock':'open'});
+  v.push(acc('a7310',TA,'7310',m.bal['7310']), acc('a8420',TB,'8420',m.bal['8420']));
+  const pt={T1:[276,350],T2:[1004,350],'7310':[[540,185],[740,185]],'8420':[[540,485],[740,485]]};
+  for(const a of ['7310','8420']){ const h=held(a); if(!h) continue; const side=h==='T1'?0:1;
+    v.push(arr('h'+a,[pt[a][side],[pt[h][0],pt[h][1]+(a==='7310'?-30:30)]],{c:'lock',wd:5})); }
+  for(const [t,a] of Object.entries(m.w)){ if(!a) continue; const side=t==='T1'?0:1;
+    v.push(arr('w'+t,[[pt[t][0],pt[t][1]+(a==='7310'?-30:30)],pt[a][side]],{c:'bad',dash:1})); }
+  if(m.code) v.push(code('xc',40,80,330,m.fix?['transfer(src, dst, n) {','  a = min(src, dst);','  b = max(src, dst);','  wait(lock[a]);','  wait(lock[b]);']:['transfer(src, dst, n) {','  wait(lock[src]);','  wait(lock[dst]);','  …'],{mark:m.fix?['','hot','hot','lock','lock']:['','lock','lock',''],sm:1}));
+  if(m.dead) v.push(pill('dl',470,548,'☠ a cycle of waits: deadlock',{tone:'bad'}));
+  if(m.fix&&m.t1==='both') v.push(pill('fx',440,548,'✓ no cycle: T1 finishes, then T2',{tone:'ok'}));
+  return v;
+}
+const DC=[400,335], PHR=205, CHR=128;
+const ang=i=>(-90+i*72)*Math.PI/180;
+function dineView(m){
+  const v=[circ('tbl',DC[0],DC[1],100,'',{tone:'ghost'})];
+  for(let i=0;i<5;i++){ const a=ang(i), x=DC[0]+PHR*Math.cos(a), y=DC[1]+PHR*Math.sin(a);
+    const st=m.ph[i]; v.push(circ('ph'+i,x,y,44,'P'+i,{tone:st==='eat'?'ok':st==='wait'?'bad':st==='hold'?'lock':'plain',fs:26,sub:st==='eat'?'eats':st==='wait'?'waits':''}));
+    const ca=(-90+i*72+36)*Math.PI/180; let cx=DC[0]+CHR*Math.cos(ca), cy=DC[1]+CHR*Math.sin(ca), rot=-90+i*72+36+90;
+    const h=m.cs[i]; if(h!=null){ const pa=ang(h); cx=DC[0]+(PHR-70)*Math.cos(pa)+(h===i?18:-18)*Math.cos(pa+Math.PI/2); cy=DC[1]+(PHR-70)*Math.sin(pa)+(h===i?18:-18)*Math.sin(pa+Math.PI/2); rot=-90+h*72+90; }
+    v.push(chop('c'+i,cx,cy,rot,{tone:h!=null?(m.ph[h]==='eat'?'ok':'lock'):'plain'}));
+    if(m.num){ const la=(-90+i*72+36)*Math.PI/180; v.push(txt('n'+i,DC[0]+(CHR-48)*Math.cos(la)-15,DC[1]+(CHR-48)*Math.sin(la)-14,30,''+i,{align:'center',weight:800,size:22,color:'acc'})); }
+  }
+  if(m.cyc) for(let i=0;i<5;i++){ const a=ang(i), b=ang((i+1)%5), r1=PHR-48;
+    const ax=DC[0]+PHR*Math.cos(a), ay=DC[1]+PHR*Math.sin(a), bx=DC[0]+PHR*Math.cos(b), by=DC[1]+PHR*Math.sin(b), L=Math.hypot(bx-ax,by-ay), ux=(bx-ax)/L, uy=(by-ay)/L;
+    v.push(arr('wc'+i,[[ax+ux*50,ay+uy*50],[bx-ux*54,by-uy*54]],{c:'bad',dash:1})); }
+  if(m.conds){ const L=[['Mutual exclusion','a chopstick has one holder'],['Hold and wait','hold one, wait for the next'],['No preemption','nobody takes it away'],['Circular wait','P0 → P1 → … → P4 → P0']];
+    L.forEach(([t,s],i)=>v.push(box('k'+i,760,96+i*112,460,96,{title:t,sub:s,left:1,tone:m.fixed&&i===3?'ok':'plain'})));
+    if(m.fixed) v.push(txt('kx',780,548,440,'broken by ordering the resources',{color:'ok',weight:700,size:20})); }
+  return v;
+}
+scene('The dark side: deadlock', ()=>({mode:'x',h:{},w:{},bal:{'7310':500,'8420':200},code:true,dead:false,fix:false,t1:'',ph:['','','','',''],cs:[null,null,null,null,null],cyc:false,conds:false,num:false,fixed:false}), [
+  {cap:'Two bank transfers. Each locks the account it takes from, then the account it pays to.', more:'T1 moves $50 from 7310 to 8420; T2 moves $30 from 8420 to 7310, at the same time.', do:[m=>{}]},
+  {cap:'T1 locks 7310. T2 locks 8420. So far, so good.', dt:900, do:[m=>m.h['7310']='T1', m=>m.h['8420']='T2']},
+  {cap:'Now each waits for the lock the other holds. <b class="kbad">Neither can ever go on.</b>', more:'This is a deadlock: every process in the group waits for something only another member can give.', dt:900, do:[m=>m.w.T1='8420', m=>{m.w.T2='7310';m.dead=true}]},
+  {cap:'The classic version: five philosophers, five chopsticks. Everyone picks up the left one first.', more:'Each philosopher needs both neighbouring chopsticks to eat.', dt:550,
+   do:[m=>{m.mode='d'}].concat([0,1,2,3,4].map(i=>m=>{m.cs[i]=i;m.ph[i]='hold';})).concat([m=>{m.ph=m.ph.map(()=>'wait');m.cyc=true}])},
+  {cap:'Deadlock needs <b>all four</b> of these at once. Remove any one, and it cannot happen.', dt:500, do:[m=>{m.conds=true}]},
+  {cap:'Number the chopsticks and always take the <b class="kacc">lower number first</b>. P4 reaches for 0, not 4: the cycle cannot close.', more:'P4 waits holding nothing, so P3 can take chopstick 4 as well and eat.', dt:900,
+   do:[m=>{m.cyc=false;m.num=true;m.ph=['','','','',''];m.cs=[null,null,null,null,null]}, m=>{[0,1,2,3].forEach(i=>{m.cs[i]=i;m.ph[i]='hold'});m.ph[4]='wait'}, m=>{m.cs[4]=3;m.ph[3]='eat';m.fixed=true}]},
+  {cap:'Same fix for the bank: lock the lower account first. One transfer finishes, then the other.', dt:900,
+   do:[m=>Object.assign(m,{mode:'x',fix:true,dead:false,h:{},w:{},code:true}), m=>{m.h['7310']='T1'}, m=>{m.h['8420']='T1';m.t1='both';m.w.T2='7310'}]}
+], m=>m.mode==='d'?dineView(m):xferView(m));
+
+/* ---------- 12. Summary ---------- */
+scene('What to remember', ()=>({links:false}), [
+  {cap:'One integer, two atomic operations. The starting value tells you the job.', do:[m=>{}]},
+  {cap:'Now try it yourself: on each page you are the scheduler.', more:'Semaphore patterns has every example from this lesson; producer–consumer and dining philosophers go deeper.', do:[m=>m.links=true]}
+], m=>{
+  const C4=[['S = 0','order','wait until another process signals'],['S = K','a pool','at most K inside at once'],['S = 1','a lock','one at a time: mutual exclusion'],['many locks','one global order','take them lowest first: no deadlock']];
+  const v=C4.map(([a,b,c],i)=>box('k'+i,70+i*290,110,270,250,{title:'<span style="font:800 40px var(--mono);color:var(--accent)">'+a+'</span>',sub:'<b style="font-size:24px;color:var(--ink)">'+b+'</b><br>'+c,tone:i===3?'lock':'plain'}));
+  if(m.links) v.push(link('l1',90,410,340,110,'semaphore-patterns.html','Semaphore patterns ↗','count, order, protect, deadlock'),
+                     link('l2',470,410,340,110,'producer-consumer.html','Producer / consumer ↗','the buffer, one semaphore at a time'),
+                     link('l3',850,410,340,110,'dining-philosophers.html','Dining philosophers ↗','deadlock and three fixes'));
+  return v;
+});
+
+/* ======================================================================================
+   PLAYER
+   ====================================================================================== */
+let S=0, B=0, M=null, token=0, busy=false, rest=null, playing=false, holdTimer=null, voice=false;
+const steps=b=>(Array.isArray(b.do)?b.do:[b.do]).filter(f=>typeof f==='function');
+function paint(){ draw(SC[S].view(M)); }
+function caption(){
+  const sc=SC[S], bt=sc.beats[B];
+  $('kick').textContent='Chapter '+(S+1)+' · '+sc.title;
+  $('capText').innerHTML=bt.cap; $('capMore').innerHTML=bt.more||'';
+  $('dots').innerHTML=sc.beats.map((x,i)=>'<i class="'+(i===B?'on':i<B?'past':'')+'"></i>').join('');
+  const total=SC.reduce((a,s)=>a+s.beats.length,0), done=SC.slice(0,S).reduce((a,s)=>a+s.beats.length,0)+B+1;
+  $('where').textContent='Ch '+(S+1)+'/'+SC.length+' · '+done+'/'+total;
+  [...$('prog').children].forEach((el,i)=>{ el.firstChild.style.width=(i<S?100:i>S?0:100*(B+1)/sc.beats.length)+'%'; });
+  [...$('menu').children].forEach((el,i)=>el.classList.toggle('on',i===S));
+  try{ history.replaceState(null,'','#ch='+(S+1)+'&b='+(B+1)); }catch(e){}
+}
+function rebuild(s,b){                      // jump without animation
+  token++; clearTimeout(holdTimer); busy=false; rest=null;
+  S=s; B=b; M=SC[S].init(); for(let i=0;i<=b;i++) steps(SC[S].beats[i]).forEach(f=>f(M));
+  instant=true; frame.classList.add('instant'); paint(); frame.getBoundingClientRect(); instant=false;
+  requestAnimationFrame(()=>frame.classList.remove('instant'));
+  caption(); speak(); if(playing) scheduleNext();
+}
+function play(s,b){                         // play beat b of scene s, step by step
+  const my=++token; clearTimeout(holdTimer);
+  if(s!==S){ S=s; M=SC[S].init(); instant=true; frame.classList.add('instant'); draw([]); instant=false; frame.classList.remove('instant'); }
+  B=b; caption(); speak();
+  const bt=SC[S].beats[B], st=steps(bt), dt=bt.dt||800;
+  busy=true; let i=0;
+  rest=()=>{ token++; while(i<st.length){ st[i](M); i++; } paint(); busy=false; rest=null; if(playing) scheduleNext(); };
+  const run=()=>{ if(my!==token) return; st[i](M); paint(); i++;
+    if(i<st.length) setTimeout(run, dt); else { busy=false; rest=null; if(playing) scheduleNext(); } };
+  if(st.length) setTimeout(run, s===S&&b===0?120:60); else { paint(); busy=false; if(playing) scheduleNext(); }
+}
+function next(){ if(busy&&rest){ rest(); return; } const sc=SC[S]; if(B+1<sc.beats.length) play(S,B+1); else if(S+1<SC.length) play(S+1,0); else stop(); }
+function prev(){ if(B>0) rebuild(S,B-1); else if(S>0) rebuild(S-1,SC[S-1].beats.length-1); }
+function plain(h){ const d=document.createElement('div'); d.innerHTML=h; return d.textContent.replace(/\s+/g,' ').trim(); }
+function holdFor(){ const bt=SC[S].beats[B]; if(bt.hold) return bt.hold; let n=plain(bt.cap).length; if(!vizText.lite()) n+=plain(bt.more||'').length*0.6; return Math.min(9000,Math.max(3000,1400+n*45)); }
+let speechDone=true;
+function speak(){
+  if(!voice||!window.speechSynthesis) return;
+  speechSynthesis.cancel(); const bt=SC[S].beats[B];
+  const u=new SpeechSynthesisUtterance(plain(bt.cap)+(vizText.lite()||!bt.more?'':' '+plain(bt.more)));
+  u.lang='en-GB'; u.rate=1; speechDone=false; u.onend=()=>{ speechDone=true; }; speechSynthesis.speak(u);
+}
+function scheduleNext(){
+  clearTimeout(holdTimer); const my=token;
+  const wait=()=>{ if(my!==token||!playing) return; if(voice&&!speechDone){ holdTimer=setTimeout(wait,300); return; } holdTimer=setTimeout(()=>{ if(my===token&&playing) next(); }, voice?700:0); };
+  holdTimer=setTimeout(wait, voice?600:holdFor());
+}
+function start(){ playing=true; $('bPlay').textContent='⏸ Pause'; if(!busy) { if(S===SC.length-1&&B===SC[S].beats.length-1) rebuild(0,0); else scheduleNext(); } }
+function stop(){ playing=false; clearTimeout(holdTimer); $('bPlay').textContent='▶ Play'; }
+
+/* ---- controls ---- */
+$('prog').innerHTML=SC.map((s,i)=>'<div class="seg" style="flex:'+s.beats.length+'" title="'+(i+1)+'. '+s.title+'"><i></i></div>').join('');
+[...$('prog').children].forEach((el,i)=>el.onclick=()=>rebuild(i,0));
+$('menu').innerHTML=SC.map((s,i)=>'<button><b>'+(i+1)+'</b>'+s.title+'</button>').join('');
+[...$('menu').children].forEach((el,i)=>el.onclick=()=>{ $('menu').classList.remove('open'); rebuild(i,0); });
+$('bMenu').onclick=e=>{ e.stopPropagation(); $('menu').classList.toggle('open'); };
+document.addEventListener('click',()=>$('menu').classList.remove('open'));
+$('bNext').onclick=()=>next(); $('bPrev').onclick=()=>prev();
+$('bChNext').onclick=()=>{ if(S+1<SC.length) rebuild(S+1,0); }; $('bChPrev').onclick=()=>rebuild(B>0?S:Math.max(0,S-1),0);
+$('bPlay').onclick=()=>playing?stop():start();
+frame.addEventListener('click',e=>{ if(e.target.closest('button,a')) return; next(); });
+$('bVoice').onclick=()=>{ voice=!voice; $('bVoice').setAttribute('aria-pressed',voice); $('bVoice').textContent=voice?'🔊 Voice':'🔈 Voice'; if(voice) speak(); else if(window.speechSynthesis) speechSynthesis.cancel(); };
+if(!window.speechSynthesis) $('bVoice').style.display='none';
+const player=$('player');
+$('bFull').onclick=()=>{ document.fullscreenElement?document.exitFullscreen():(player.requestFullscreen||player.webkitRequestFullscreen).call(player); };
+function themeLabel(){ $('bTheme').textContent=document.documentElement.getAttribute('data-theme')==='light'?'☾ Dark':'☀ Light'; }
+$('bTheme').onclick=()=>{ const r=document.documentElement, t=r.getAttribute('data-theme')==='light'?'dark':'light'; if(t==='light') r.setAttribute('data-theme','light'); else r.removeAttribute('data-theme'); try{localStorage.setItem('os-theme',t);}catch(e){} themeLabel(); };
+themeLabel();
+document.addEventListener('keydown',e=>{
+  const tag=(e.target.tagName||'').toLowerCase(); if(tag==='input'||tag==='textarea'||e.ctrlKey||e.metaKey||e.altKey) return;
+  const k=e.key;
+  if(k==='ArrowRight'||k==='PageDown'||k==='Enter'){ e.preventDefault(); next(); }
+  else if(k==='ArrowLeft'||k==='PageUp'){ e.preventDefault(); prev(); }
+  else if(k===' '){ e.preventDefault(); playing?stop():start(); }
+  else if(k==='Home') rebuild(0,0); else if(k==='End') rebuild(SC.length-1,0);
+  else if(k==='f'||k==='F') $('bFull').click(); else if(k==='v'||k==='V') $('bVoice').click();
+  else if(/^[1-9]$/.test(k)&&+k<=SC.length) rebuild(+k-1,0);
+});
+/* fit the 1280 x 720 frame into the viewport, like a video */
+function fit(){ const vp=$('viewport'), r=vp.getBoundingClientRect(), s=Math.min((r.width-16)/1280,(r.height-16)/720);
+  frame.style.transform='translate(-50%,-50%) scale('+Math.max(.1,s)+')'; }
+new ResizeObserver(fit).observe($('viewport')); window.addEventListener('resize',fit); fit();
+window.addEventListener('textmodechange',()=>{ /* the frame's "more" line follows the switch through CSS */ });
+window.addEventListener('load',()=>{ const tb=document.querySelector('.textBtn'); if(tb) $('textSlot').appendChild(tb); });
+/* start where the address says (#ch=3&b=2), else at the beginning */
+(function(){ const h=location.hash.match(/ch=(\d+)(?:&b=(\d+))?/); let s=0,b=0;
+  if(h){ s=Math.min(SC.length-1,Math.max(0,+h[1]-1)); b=Math.min(SC[s].beats.length-1,Math.max(0,(+h[2]||1)-1)); }
+  rebuild(s,b); })();
+</script>
+</body>
+</html>
