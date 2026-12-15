@@ -8,7 +8,7 @@
     var PAGE = 'practice-board.html';
     var token = sessionStorage.getItem('authToken') || '';
     var ov = null, tab = 'live', timer = null, editing = false;
-    var TABS = ['live', 'scen', 'road', 'stud', 'set', 'bonus', 'quest'];
+    var TABS = ['live', 'scen', 'road', 'stud', 'set', 'bonus'];
     var LEVEL = { easy: 'Easy', medium: 'Medium', hard: 'Hard', 'super': 'Super' };
 
     function $(id) { return document.getElementById(id); }
@@ -56,6 +56,7 @@
         $('screen').classList.add('hidden');
         $('app').classList.remove('hidden');
         $('to-exam').href = 'exam-board.html' + qs();
+        $('to-quiz').href = 'quiz-board.html' + qs();
         $('as-go').addEventListener('click', function () {   // the practice page as that student sees it, read-only
             if (!$('as-user').value) return;
             var p = new URLSearchParams(location.search); p.set('as', $('as-user').value);
@@ -73,7 +74,6 @@
     }
 
     function load() {
-        if (tab === 'quest' && !editing) loadQuests();
         return api('/api/admin/practice/overview').then(function (o) {
             ov = o;
             draw();
@@ -216,54 +216,6 @@
             .catch(function (err) { job('error', 'error: ' + err.message); });
     }
 
-    // ── Quiz rooms: release a lecture quest, see each student's stars and each puzzle's numbers ──
-    var qv = null;
-    function loadQuests() {
-        return api('/api/admin/practice/quests').then(function (d) { qv = d; drawQuests(); })
-            .catch(function (err) { $('quest-rooms').innerHTML = '<p class="err">error: ' + esc(err.message) + '</p>'; });
-    }
-    function drawQuests() {
-        if (!qv) return;
-        if (!qv.quests.length) { $('quest-rooms').innerHTML = '<p class="muted">No quests on this server: copy server/practice/private/quests/*.py and run examctl install.</p>' +
-            (qv.errors.length ? '<p class="err">' + qv.errors.map(esc).join('<br>') + '</p>' : ''); return; }
-        $('quest-rooms').innerHTML = qv.quests.map(function (x) {
-            var r = x.release, live = x.students.filter(function (s) { return s.connected; }).length;
-            var cell = function (s, l) {
-                var t = s.stars['quest-' + x.id + '-' + l.id + '-try'] || 0, v = s.stars['quest-' + x.id + '-' + l.id + '-solve'] || 0;
-                return '<td class="num" title="' + esc(l.title) + ': try ' + t + ' star(s), solve ' + v + ' star(s)">' + (t || v ? '<span style="color:var(--yellow)">' + t + '</span> / <span style="color:var(--yellow)">' + v + '</span>' : '<span class="muted">·</span>') + '</td>';
-            };
-            var total = function (s) { return Object.keys(s.stars).reduce(function (a, k) { return a + s.stars[k]; }, 0); };
-            var who = x.students.length ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Student</th><th>Room</th>' +
-                x.levels.map(function (l, i) { return '<th class="num" title="' + esc(l.title) + '">L' + (i + 1) + '</th>'; }).join('') + '<th class="num">★</th></tr></thead><tbody>' +
-                x.students.map(function (s) {
-                    return '<tr><td>' + esc(s.id) + '<br><span class="muted">' + esc(s.name) + '</span></td><td>' + (s.connected ? (s.locked ? '<span class="st-bad">locked</span>' : '<span class="st-ok">in</span>') : '<span class="muted">away</span>') + '</td>' +
-                        x.levels.map(function (l) { return cell(s, l); }).join('') + '<td class="num">' + total(s) + '</td></tr>';
-                }).join('') + '</tbody></table></div><p class="hint">Each level shows try / solve stars (0 to 3). L1 to L' + x.levels.length + ': ' + x.levels.map(function (l, i) { return 'L' + (i + 1) + ' ' + esc(l.title); }).join(', ') + '.</p>' : '<p class="muted">Nobody has played this room yet.</p>';
-            var puz = '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Puzzle</th><th class="num">Started</th><th class="num">Solved</th><th class="num">Wrong checks (avg)</th><th class="num">Hints</th><th>Most common mistake</th></tr></thead><tbody>' +
-                x.puzzles.map(function (p) {
-                    return '<tr><td>' + esc(p.level) + ' · ' + esc(p.stage) + '</td><td class="num">' + esc(p.started) + '</td><td class="num">' + esc(p.solved) + '</td><td class="num">' + esc(p.wrong_avg == null ? '—' : p.wrong_avg) + '</td><td class="num">' + esc(p.hints) + '</td>' +
-                        '<td>' + (p.top_fail ? esc(p.top_fail) + ' <span class="muted">× ' + esc(p.top_fail_n) + '</span>' : '<span class="muted">—</span>') + '</td></tr>';
-                }).join('') + '</tbody></table></div>';
-            return '<section class="panel"><h3>' + esc(x.title) + ' <span class="muted">· ' + esc(x.lecture) + '</span></h3>' +
-                '<p class="hint">' + (r.open ? '<b class="st-ok">Open</b>' + (r.closes_at ? (r.late ? ' · full XP closed at ' : ' · full XP until ') + esc(when(r.closes_at)) : ' · no closing time') : '<b class="st-bad">Closed</b>') +
-                ' · ' + live + ' in the room now · <a href="' + esc(x.page) + '?room=' + esc(x.id) + '" target="_blank" rel="noopener">open the room page</a></p>' +
-                '<form class="inline" data-room="' + esc(x.id) + '"><label>Full XP for <input class="input small" type="number" min="0" max="720" step="5" value="' + (r.open && r.closes_at && !r.late ? Math.max(0, Math.round((r.closes_at - qv.now) / 60)) : 60) + '" style="width:6em"> minutes (0: no closing time)</label>' +
-                '<button class="btn btn-fill" type="submit">' + (r.open ? 'Update' : 'Release the room') + '</button>' + (r.open ? '<button class="btn btn-tool" type="button" data-close="' + esc(x.id) + '">Close the room</button>' : '') + '</form>' +
-                who + puz + '</section>';
-        }).join('');
-        $('quest-rooms').querySelectorAll('form[data-room]').forEach(function (f) {
-            f.addEventListener('input', function () { editing = true; });
-            f.addEventListener('submit', function (e) {
-                e.preventDefault();
-                var m = Number(f.querySelector('input').value) || 0;
-                post('/api/admin/practice/quests/release', { topic: f.getAttribute('data-room'), open: true, closes_at: m ? Date.now() / 1000 + m * 60 : null }, 'Room released.').then(loadQuests);
-            });
-        });
-        $('quest-rooms').querySelectorAll('[data-close]').forEach(function (b) {
-            b.addEventListener('click', function () { post('/api/admin/practice/quests/release', { topic: b.getAttribute('data-close'), open: false }, 'Room closed.').then(loadQuests); });
-        });
-    }
-
     // tabs
     function showTab(name) {
         tab = name;
@@ -274,7 +226,6 @@
         });
         editing = false;
         if (ov) draw();
-        if (name === 'quest') loadQuests();
     }
     document.querySelector('.tabs').addEventListener('click', function (e) { var t = e.target.closest('[data-tab]'); if (t) showTab(t.getAttribute('data-tab')); });
     document.querySelector('.tabs').addEventListener('keydown', function (e) {

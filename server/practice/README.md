@@ -248,30 +248,49 @@ A quiz is now locked on the server, the way the shell is, by a **quiz session** 
   not released). Also tried in the browser against a local gateway (the pane refuses fullscreen, which gave the `fs_refused` lock and its
   doubling 8, 16, 32 s).
 
-## Lecture quests: puzzle rooms for the lectures (2026-12-16)
+## Lecture quests: the quiz rooms (2026-12-16)
 
-A lecture topic's puzzle game (first: `lectures/visualizations/semaphore-quest.html`, Topic 7) played for XP in the practice room.
+A lecture topic's puzzle game (first: `lectures/visualizations/semaphore-quest.html`, Topic 7) played for XP. The quiz rooms have
+their own pages, apart from the practice room: **`quiz-rooms.html`** for students and **`quiz-board.html`** for the instructor
+(both in the portal's menus, and linked from the practice page and the practice board). Their XP still goes to the practice
+ledger, so it counts on the practice boards and ranks.
 
 - **Public page** (no `?room`): every level's **Watch** example, and the Try and Solve stages **anonymously** (checked in the
   browser by `quest-engine.js`; no name, no XP, nothing stored). `quest-levels.js` carries no answers for Try and Solve.
-- **Class room** (`semaphore-quest.html?room=semaphores`, linked from the practice page's **Lecture quests** tab): the portal's
-  sign-in (the portal accepts `lectures/visualizations/<name>-quest.html?room=<topic>` as `next`), **Enter the room** goes full
-  screen and opens a quiz socket to the gateway (`k = "quiz"`, scenario `quest-<topic>`), so the practice room's lock and wait
-  apply. The page asks the API for each stage's puzzle and sends the answer; the API rebuilds the puzzle from the student's own
-  values, checks it with `questkit.py` (a Python copy of `quest-engine.js`) and pays XP from the ledger. A wrong answer returns
-  the breaking order as process indices; the page replays it with its own engine.
-- **Files.** `quests.py` (rules: ids, XP, stars, waits, release), `questkit.py` (the checker), `private/quests/<topic>.py`
+- **Quiz rooms page** (`quiz-rooms.html`): one card per room with its state (open, half XP, opens soon, closed, no session),
+  its opening and closing times, a countdown from the server's clock, and the student's progress (cleared, stars). **Enter the
+  room** appears only while it is open. The page asks again every 30 seconds and when a countdown ends.
+- **Class room** (`semaphore-quest.html?room=semaphores`): the portal's sign-in (the portal accepts
+  `lectures/visualizations/<name>-quest.html?room=<topic>`, `quiz-rooms.html` and `quiz-board.html` as `next`). **Enter the
+  room** goes full screen and opens a quiz socket to the gateway (`k = "quiz"`, scenario `quest-<topic>`), so the practice
+  room's lock and wait apply. The page asks the API for each stage's puzzle and sends the answer; the API rebuilds the puzzle
+  from the student's own values, checks it with `questkit.py` (a Python copy of `quest-engine.js`) and pays XP from the ledger.
+  A wrong answer returns the breaking order as process indices; the page replays it with its own engine. The header shows how
+  long the room stays open. The page reads the schedule again every 20 seconds: when the room closes (at its time, or early
+  from the board) the student is taken out of it, and a room that opens while the page is open lets them in.
+- **Schedule.** Each room has its own session, set on the quiz board: **opens at**, **closes at**, and an optional **half XP
+  until** (a window after closing in which a solve earns half the XP). Before the opening time and after the closing time (and
+  the half-XP window) the API refuses enter, ticket, stage, hint and check (409), on the server's clock. `room_state()` in
+  `quests.py` gives `none | scheduled | open | late | closed`. Practice being off, or an exam running, closes the rooms too.
+  Times are typed and shown in Phnom Penh time (`app/quiz/quiz-time.js`, UTC+7, whatever the computer's own zone).
+- **Files.** `quests.py` (rules: ids, XP, stars, waits, the schedule), `questkit.py` (the checker), `private/quests/<topic>.py`
   (git-ignored: `TOPIC`, `LEVELS`, `make(i, seed)` with the reference answers; `examctl install` copies it to
-  `/opt/itc-os-exam/practice/private/quests/`, root:itc-exam 0640). `/srv/practice/quests.json` holds the releases.
+  `/opt/itc-os-exam/practice/private/quests/`, root:itc-exam 0640). `/srv/practice/quests.json` holds each room's schedule
+  (`opens_at`, `closes_at`, `late_until`, who set it and when). Pages: `quiz-rooms.html`, `quiz-board.html`, `app/quiz/`.
 - **XP.** Each Try and Solve is an exercise of its own (`quest-<topic>-<level>-try|solve`, level `quest`): 10 and 20 XP with
-  the usual hint share (one hint, 90%) and no-hint bonus (+10%), half after the room's closing time. Replays and new values
-  earn nothing; stars (no hint, at most one wrong check, fewest tiles) are kept in the run record for the page and the board.
+  the usual hint share (one hint, 90%) and no-hint bonus (+10%), half in the half-XP window. Replays and new values earn
+  nothing; stars (no hint, at most one wrong check, fewest tiles) are kept in the run record for the page and the board.
   A wrong check waits 6, 12, 24, then 30 seconds (enforced by the API).
-- **Routes.** `GET /api/practice/quests`, `GET /api/practice/quest?topic=`, `POST /api/practice/quest/{enter,leave,ticket,stage,
-  hint,check}`; the instructor: `GET /api/admin/practice/quests`, `POST /api/admin/practice/quests/release`
-  (`{topic, open, closes_at}`). Check and hint go through `_quiz_gate` (a live socket for this room's attempt, lock off).
-- **Board.** Practice board → **Quiz rooms**: release a room for N minutes of full XP (or no closing time), close it, see who is in
-  the room, every student's try / solve stars per level, and per puzzle: started, solved, wrong checks, hints, the most common mistake.
+- **Routes.** `GET /api/practice/quests` (every room, its schedule and the student's progress, and the server's `now`),
+  `GET /api/practice/quest?topic=`, `POST /api/practice/quest/{enter,leave,ticket,stage,hint,check}`; the instructor:
+  `GET /api/admin/practice/quests`, `POST /api/admin/practice/quests/schedule` with `{topic, opens_at, closes_at, late_until}`
+  (seconds; checked: closes after opens, the window ends after closing, not all in the past) or `{topic, now: "open", minutes}`,
+  `{topic, now: "close"}` (closes an open room now, with no half-XP window; cancels one that has not opened) or
+  `{topic, now: "clear"}`. Check and hint also go through `_quiz_gate` (a live socket for this room's attempt, lock off).
+- **Board.** `quiz-board.html`, one panel per room: its state and countdown, how many students are in it now, the session form
+  (opens, closes, half XP until; Save, Undo, Close now or Cancel, Clear an old session), **Open now for N minutes**, every
+  student's try / solve stars per level, and per puzzle: started, solved, wrong checks, hints, the most common mistake. On a
+  phone the tables stack, one small grid per row.
 - **Tests.** `node tools/test_quest.cjs` (public: examples, empty puzzles, cards); `python3 server/practice/private/test_quests.py`
   (private, WSL: the Python levels draw the same puzzles as the JavaScript ones, every reference answer passes, Python and
-  JavaScript give the same verdict and breaking order on every case, and the API from release to XP and the board).
+  JavaScript give the same verdict and breaking order on every case, and the API: the schedule and its checks, refused before opening and after closing, XP in and after the window, and the board).

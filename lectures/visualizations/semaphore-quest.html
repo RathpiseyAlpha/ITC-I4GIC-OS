@@ -23,6 +23,7 @@
   .xp{margin-left:auto;display:flex;align-items:center;gap:10px}
   .xp .pill{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--border);border-radius:999px;padding:7px 14px;background:var(--panel);font:700 14px var(--sans)}
   .xp .pill b{color:var(--star)} .xp .rank{color:var(--accent)}
+  .xp .cd{color:var(--muted);font-weight:600} .xp .cd b{color:var(--accent);font-variant-numeric:tabular-nums} .xp .cd.warn b,.xp .cd.warn{color:var(--bad)}
   .xp .bar{width:120px;height:8px;border-radius:4px;background:var(--s5);overflow:hidden} .xp .bar i{display:block;height:100%;background:var(--accent)}
   button{background:var(--s4);color:var(--ink);border:1px solid var(--s6);border-radius:10px;padding:9px 14px;font:600 14px var(--sans);cursor:pointer;transition:.15s}
   button:hover:not(:disabled){border-color:var(--accent)} button:disabled{opacity:.45;cursor:not-allowed}
@@ -186,6 +187,7 @@
 
 <script src="../../app/js/env.js"></script>
 <script src="../../app/js/config.js"></script>
+<script src="../../app/quiz/quiz-time.js"></script>
 <script src="quest-engine.js"></script>
 <script src="quest-levels.js"></script>
 <script>
@@ -197,7 +199,8 @@ const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
 /* ---------------- two ways to play ----------------
    Public (no ?room): every level's Watch stage, and the Try and Solve stages anonymously: nothing is saved, no XP.
    Class room (?room=semaphores): signed in through the portal, in fullscreen with a socket to the practice room's
-   gateway (its lock and wait), and the puzzles, checks, hints and XP come from the course server. */
+   gateway (its lock and wait), and the puzzles, checks, hints and XP come from the course server. It is open between
+   the times the instructor sets on the quiz board (quiz-board.html); students find it on quiz-rooms.html. */
 const QS=new URLSearchParams(location.search), ROOM=QS.get('room')||'';
 let API=((typeof CONFIG!=='undefined'&&CONFIG.server&&CONFIG.server.url)||'').replace(/\/+$/,'');
 if(QS.get('api')) API=QS.get('api').replace(/\/+$/,'');
@@ -254,7 +257,7 @@ function loadStage(remix){
     if(st.kind==='program') ed=E.emptyEdit(st.stage);
     if(remix) res={info:'New values: a new puzzle of the same kind. Replaying earns no XP; stars can still go up.'};
     render();
-  }).catch(err=>{ gate='error'; res={info:esc(err.message)}; render(); });
+  }).catch(err=>{ gate='error'; res={info:esc(err.message)}; render(); if(err.status===409) recheck().catch(()=>{}); });
 }
 
 /* ---------------- rendering ---------------- */
@@ -263,8 +266,11 @@ function renderXP(){
   if(!ROOM){ $('xpPill').innerHTML='Anonymous practice · nothing is saved'; $('bRoom').textContent='▶ Play for XP in the class room'; return; }
   const h=srv.home; if(!h){ $('xpPill').textContent='connecting…'; return; }
   const p=h.profile;
-  $('xpPill').innerHTML='<span>'+esc(h.me.nick||h.me.id)+'</span> · <b>★</b> '+p.xp+' XP · <span class="rank">'+esc(p.rank)+'</span>'+(p.next?'<span class="bar" title="'+p.next.xp_left+' XP to '+esc(p.next.name)+'"><i style="width:'+Math.max(4,Math.min(100,100*(1-p.next.xp_left/Math.max(1,p.next.xp))))+'%"></i></span>':'');
+  const T=window.QuizTime, sst=T.state(h.schedule), cd={open:'closes in ',late:'half XP for ',scheduled:'opens in '}[sst]||'';
+  $('xpPill').innerHTML='<span>'+esc(h.me.nick||h.me.id)+'</span> · <b>★</b> '+p.xp+' XP · <span class="rank">'+esc(p.rank)+'</span>'+(p.next?'<span class="bar" title="'+p.next.xp_left+' XP to '+esc(p.next.name)+'"><i style="width:'+Math.max(4,Math.min(100,100*(1-p.next.xp_left/Math.max(1,p.next.xp))))+'%"></i></span>':'')+
+    (cd?' · <span class="cd'+(sst==='open'?'':' warn')+'">'+cd+'<b id="roomLeft">'+T.left(T.nextChange(h.schedule)-T.now())+'</b></span>':' · <span class="cd warn">closed</span>');
   $('bRoom').textContent=srv.entered?'✕ Leave the room':'⛶ Enter the room';
+  $('bRoom').style.display=!srv.entered&&h.closed_why?'none':'';   // closed, or not open yet: the board below says when
 }
 function renderMap(){
   $('map').innerHTML=QL.LEVELS.map((L,i)=>{ const s=lvState(i), stars=s.s2||0, done=stars>0;
@@ -283,7 +289,7 @@ function renderSide(){
       '<div class="acts" style="margin-top:10px"><button class="primary" id="bReady">I’m ready: try it ▶</button></div>';
     $('bPlayEx').onclick=()=>togglePlay(); $('bStepEx').onclick=()=>stepRp(1); $('bRestartEx').onclick=()=>{ startWatch(); render(); };
     $('bReady').onclick=()=>{ anon[cur.li+'.0']=true; openStage(1); };
-  } else if(gate){ tc.innerHTML='<p class="muted" style="margin:0">'+(gate==='loading'?'Loading your puzzle…':gate==='choose'?'Choose how to play, on the left.':gate==='enter'?'Enter the room to play this stage for XP.':gate==='closed'?'This room is closed.':'')+'</p>'; }
+  } else if(gate){ tc.innerHTML='<p class="muted" style="margin:0">'+(gate==='loading'?'Loading your puzzle…':gate==='choose'?'Choose how to play, on the left.':gate==='enter'?'Enter the room to play this stage for XP.':gate==='closed'?(srv.home&&QuizTime.state(srv.home.schedule)==='scheduled'?'This room is not open yet.':'This room is closed.'):'')+'</p>'; }
   else {
     let h='';
     if(st.kind==='program'&&(st.stage.palette||[]).length) h+='<p class="label">Tiles: drag into a gap, or tap a tile then a gap</p><div class="palette" id="palette" data-drop="palette">'+
@@ -313,6 +319,9 @@ function renderResult(){
 function starWhy(){ const st=ST(); return res.stars===3?'Three stars: no hint'+(st.kind==='program'&&st.min?', fewest tiles':'')+', at most one wrong check.':res.stars===2?'For the third star: '+(st.kind==='program'&&st.min&&res.tiles>st.min?'use only '+st.min+' tiles':'at most one wrong check')+'.':'For more stars: no hint, fewer wrong checks.'; }
 function nextTarget(){ if(cur.si<2) return {label:cur.si===0?'Try it':'Solve it alone', go:()=>openStage(cur.si+1)};
   if(cur.li+1<QL.LEVELS.length) return {label:'Next level: '+QL.LEVELS[cur.li+1].title, go:()=>openLevel(cur.li+1,0)}; return null; }
+function closeRule(s){ const T=window.QuizTime; if(!s||!s.closes_at) return '';
+  if(T.state(s)==='late') return '<li>The room has closed for full XP: a solve now earns <b>half</b> the XP, until <b>'+T.when(s.late_until)+'</b>.</li>';
+  return '<li>The room closes at <b>'+T.when(s.closes_at)+'</b>'+(s.late_until?'; after that a solve earns half the XP until <b>'+T.clock(s.late_until,s.closes_at)+'</b>':'')+'. A countdown at the top shows how long is left.</li>'; }
 function gateBoard(){
   if(gate==='choose') return '<div class="choose"><h3>How do you want to play?</h3>'+
     '<button class="opt" id="bAnon"><b>Practice anonymously</b><span>Right here, as many times as you like. No XP, no name, nothing is saved.</span></button>'+
@@ -321,9 +330,13 @@ function gateBoard(){
     '<li>The room runs in <b>full screen</b>. Leaving it starts a <b>wait</b> (30 seconds, doubling each time today), shared with the practice room.</li>'+
     '<li>Each Try is worth '+srv.home.rules.xp['1']+' XP and each Solve '+srv.home.rules.xp['2']+' XP, the first time. The hint keeps '+Math.round(100*srv.home.rules.hint_share)+'% and costs a star.</li>'+
     '<li>A wrong check starts a short wait: '+srv.home.rules.waits.join(', ')+' seconds.</li>'+
-    (srv.home.release.closes_at?'<li>The room closes for full XP at <b>'+new Date(srv.home.release.closes_at*1000).toLocaleString()+'</b>; after that a solve earns half.</li>':'')+
+    closeRule(srv.home.schedule)+
     '<li>Watch the examples first: they stay open without entering.</li></ul><button class="primary" id="bEnter">⛶ Enter the room</button></div>';
-  if(gate==='closed') return '<div class="choose"><h3>The room is closed</h3><p>'+esc(srv.home&&srv.home.closed_why||'')+'</p><p class="muted">You can still watch every example, or play anonymously on the public page.</p><a class="opt" href="semaphore-quest.html"><b>Play anonymously</b><span>No XP, nothing is saved.</span></a></div>';
+  if(gate==='closed'){ const T=window.QuizTime, s=srv.home&&srv.home.schedule, soon=s&&T.state(s)==='scheduled';
+    return '<div class="choose"><h3>'+(soon?'The room opens soon':'The room is closed')+'</h3><p>'+esc(srv.home&&srv.home.closed_why||'')+'</p>'+
+      (soon?'<p>It opens at <b>'+T.when(s.opens_at)+'</b>, in <b id="gateLeft">'+T.left(s.opens_at-T.now())+'</b>. Stay on this page: it opens by itself.</p>':'')+
+      '<p class="muted">You can still watch every example, or play anonymously on the public page.</p><a class="opt" href="semaphore-quest.html"><b>Play anonymously</b><span>No XP, nothing is saved.</span></a>'+
+      '<a class="opt" href="../../quiz-rooms.html"><b>All quiz rooms</b><span>When each room opens and closes, and your progress.</span></a></div>'; }
   if(gate==='loading') return '<p class="muted">Loading your puzzle…</p>';
   return '<p class="muted">Something went wrong. Reload the page.</p>';
 }
@@ -561,7 +574,7 @@ function doCheck(){
     render();
   }).catch(err=>{ if(err.status===429&&err.data&&err.data.run){ startCool(err.data.run.wait_s); }
     else if(err.status===423){ res={info:esc(err.message)}; }
-    else res={info:'error: '+esc(err.message)}; render(); });
+    else res={info:'error: '+esc(err.message)}; render(); if(err.status===409) recheck().catch(()=>{}); });
 }
 function useHint(){ const st=ST(); if(hint) return;
   if(!ROOM){ hint=true;
@@ -570,17 +583,28 @@ function useHint(){ const st=ST(); if(hint) return;
     else res={info:'💡 Hint: '+st.hint.text};
     render(); return; }
   api('/api/practice/quest/hint',{topic:ROOM, level:cur.li, stage:cur.si}).then(d=>{ hint=true; srv.run=d.run; st.hint=d.hint; res={info:'💡 Hint: '+esc(d.hint.text)}; render(); })
-    .catch(err=>{ res={info:esc(err.message)}; render(); });
+    .catch(err=>{ res={info:esc(err.message)}; render(); if(err.status===409) recheck().catch(()=>{}); });
 }
 
 /* ---------------- the class room: sign-in, fullscreen, the gateway socket and its lock ---------------- */
 const LOCK_WHY={fs_exit:'You left full screen.', restart:'The room was opened again (the page was reloaded or opened somewhere else).', panel:'A side panel was opened beside the page.', leave:'You left the page.', fs_refused:'This browser did not go full screen. Use Chrome or Edge and allow full screen.'};
-function refreshHome(){ return api('/api/practice/quest?topic='+encodeURIComponent(ROOM)).then(h=>{ srv.home=h; renderXP(); if(stages.length){ renderMap(); renderSide(); } return h; }); }
+function refreshHome(){ return api('/api/practice/quest?topic='+encodeURIComponent(ROOM)).then(h=>{ window.QuizTime.sync(h.now); srv.home=h; srv.st=window.QuizTime.state(h.schedule); renderXP(); if(stages.length){ renderMap(); renderSide(); } return h; }); }
+/* the room's schedule: it opens or closes while the page is open (409 from the API: closed on the server's clock) */
+function roomShut(){ if(srv.entered){ leaveRoom(); note('The room has closed: its session ended. Your stars and XP are kept.',true); } else openStage(cur.si); }
+function recheck(){ return refreshHome().then(h=>{ if(h.closed_why) roomShut(); else if(gate==='closed') openStage(cur.si); return h; }); }
+setInterval(()=>{ if(!ROOM||!srv.home) return; const T=window.QuizTime, s=srv.home.schedule, st=T.state(s), at=T.nextChange(s);
+  if(st!==srv.st){ srv.st=st; recheck().catch(()=>{}); return; }
+  const a=$('roomLeft'), g=$('gateLeft'); if(a&&at) a.textContent=T.left(at-T.now()); if(g&&s.opens_at) g.textContent=T.left(s.opens_at-T.now()); },1000);
+/* every 20 s: the instructor may change the times or close the room early on the quiz board */
+setInterval(()=>{ if(!ROOM||!srv.home||document.hidden) return;
+  api('/api/practice/quest?topic='+encodeURIComponent(ROOM)).then(h=>{ const was=srv.home.closed_why; window.QuizTime.sync(h.now);
+    srv.home.schedule=h.schedule; srv.home.closed_why=h.closed_why; srv.st=window.QuizTime.state(h.schedule); renderXP();
+    if(!was&&h.closed_why) roomShut(); else if(was&&!h.closed_why&&gate==='closed') openStage(cur.si); }).catch(()=>{}); },20000);
 function goFull(){ const el=document.documentElement; if(el.requestFullscreen) el.requestFullscreen().catch(()=>sendEv({k:'fs_exit',why:'refused'})); }
 function enterRoom(){
   goFull();   // inside the click, while the browser allows it
   api('/api/practice/quest/enter',{topic:ROOM}).then(()=>{ srv.entered=true; srv.q=[{t:'e',k:'start',cts:Date.now()}]; connect(); openStage(cur.si); })
-    .catch(err=>{ if(document.fullscreenElement) document.exitFullscreen().catch(()=>{}); res={info:esc(err.message)}; render(); });
+    .catch(err=>{ if(document.fullscreenElement) document.exitFullscreen().catch(()=>{}); res={info:esc(err.message)}; render(); if(err.status===409) recheck().catch(()=>{}); });
 }
 function leaveRoom(){
   const w=srv.ws; srv.ws=null; srv.wsOpen=false; clearInterval(srv.ping);
@@ -628,7 +652,7 @@ window.addEventListener('textmodechange',()=>renderSide());
 document.addEventListener('keydown',e=>{ if(!rp) return; if(e.key==='ArrowRight'){ stepRp(1); } else if(e.key==='ArrowLeft'){ stepRp(-1); } else if(e.key===' '){ e.preventDefault(); togglePlay(); } });
 if(ROOM){
   document.documentElement.classList.add('room');
-  const back=document.querySelector('header a.back'); back.href='../../practice.html'; back.innerHTML='&larr; Practice room';
+  const back=document.querySelector('header a.back'); back.href='../../quiz-rooms.html'; back.innerHTML='&larr; Quiz rooms';
   $('subLine').innerHTML='Topic 7 · the <b>class room</b>: your name, stars and XP go to the class board. Watch each example, then play in full screen.';
   if(!token) toPortal();
   else refreshHome().then(h=>{ openLevel(0,0); if(h.room.open&&!h.closed_why) note('You left the room last time: press “Enter the room” to go on.'); })

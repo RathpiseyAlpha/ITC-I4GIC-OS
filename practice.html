@@ -24,6 +24,7 @@
   <header class="ph-head">
     <p class="prompt"><span class="p-user" id="h-user">student</span>@<span class="p-host">itc-os</span>:<span class="p-path">~/practice</span>$ <span class="muted">practice --map</span></p>
     <span class="grow"></span>
+    <a class="btn btn-tool" href="quiz-rooms.html" id="h-quiz">quiz rooms ▶</a>
     <a class="btn btn-tool" href="index.html#browse" id="h-portal">← menu</a>
   </header>
   <p class="note-off hidden" id="h-preview" role="status"></p>
@@ -33,7 +34,6 @@
       <div class="tabs-row" role="tablist" aria-label="Practice">
         <button class="chip" type="button" role="tab" id="tab-map" aria-controls="map-win" aria-selected="true" data-tab="map">Scenarios</button>
         <button class="chip" type="button" role="tab" id="tab-road" aria-controls="road-win" aria-selected="false" data-tab="road">Roadmap <span class="muted" id="road-count"></span></button>
-        <button class="chip" type="button" role="tab" id="tab-quest" aria-controls="quest-win" aria-selected="false" data-tab="quest">Lecture quests <span class="muted" id="quest-count"></span></button>
       </div>
       <section class="win" id="map-win" role="tabpanel" aria-labelledby="tab-map">
         <div class="win-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="win-title" id="map-h">map — Practice Linux Commands</span></div>
@@ -45,10 +45,6 @@
       <section class="win hidden" id="road-win" role="tabpanel" aria-labelledby="tab-road">
         <div class="win-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="win-title">roadmap — Linux skills</span></div>
         <div class="win-body" id="road"></div>
-      </section>
-      <section class="win hidden" id="quest-win" role="tabpanel" aria-labelledby="tab-quest">
-        <div class="win-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="win-title">quests — lecture puzzle rooms</span></div>
-        <div class="win-body" id="quests"><p class="muted"># loading…</p></div>
       </section>
     </div>
     <aside class="ph-side">
@@ -239,6 +235,6 @@
 <script src="app/js/config.js?v=24"></script>
 <script src="app/vendor/xterm/xterm.js"></script>
 <script src="app/vendor/xterm/addon-fit.js"></script>
-<script src="app/practice/practice.js?v=9"></script>
+<script src="app/practice/practice.js?v=10"></script>
 </body>
 </html>

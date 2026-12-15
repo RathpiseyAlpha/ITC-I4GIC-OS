@@ -25,6 +25,7 @@
       <div class="head-row"><a class="btn btn-tool" href="index.html#browse">← menu</a><p class="prompt head-title" id="head-title"><span class="p-user" id="me">instructor</span>@<span class="p-host">itc-os</span>:<span class="p-path">~</span>$ practice board</p>
         <div class="head-actions"><label class="head-label" for="as-user">view as</label><select class="input small" id="as-user"></select>
           <button class="btn btn-tool" type="button" id="as-go" aria-label="View the practice page as this student">View ▶</button>
+          <a class="btn btn-tool" href="quiz-board.html" id="to-quiz">quiz board ▶</a>
           <a class="btn btn-tool" href="exam-board.html" id="to-exam">exam board ▶</a></div></div>
 
       <div class="tabs" role="tablist" aria-label="Practice board">
@@ -34,7 +35,6 @@
         <button class="tab" role="tab" id="tab-stud" aria-controls="stud-view" aria-selected="false" data-tab="stud">Students</button>
         <button class="tab" role="tab" id="tab-set" aria-controls="set-view" aria-selected="false" data-tab="set">Settings</button>
         <button class="tab" role="tab" id="tab-bonus" aria-controls="bonus-view" aria-selected="false" data-tab="bonus">Bonus</button>
-        <button class="tab" role="tab" id="tab-quest" aria-controls="quest-view" aria-selected="false" data-tab="quest">Quiz rooms</button>
       </div>
       </div>
 
@@ -135,10 +135,6 @@
         </section>
       </div>
 
-      <div id="quest-view" class="hidden" role="tabpanel" aria-labelledby="tab-quest" style="display:grid;gap:14px">
-        <p class="hint">A quiz room is a lecture topic's puzzle page played for XP: students open it from the Lecture quests tab of the practice room, in full screen with the practice room's lock. Release a room in class; after its closing time a solve earns half the XP. The Watch examples and anonymous play stay open on the public page either way.</p>
-        <div id="quest-rooms" style="display:grid;gap:14px"><p class="muted">loading…</p></div>
-      </div>
     </div>
   </section>
 </div>
@@ -152,6 +148,6 @@
 
 <script src="app/js/env.js"></script>
 <script src="app/js/config.js?v=24"></script>
-<script src="app/practice/practice-admin.js?v=9"></script>
+<script src="app/practice/practice-admin.js?v=10"></script>
 </body>
 </html>

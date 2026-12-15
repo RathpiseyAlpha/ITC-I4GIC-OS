@@ -45,13 +45,13 @@
         updateRoomNav();
     }
 
-    // Sidebar links: a student gets the exam room and the practice room; the instructor gets their boards instead
+    // Sidebar links: a student gets the exam room, the practice room and the quiz rooms; the instructor gets their boards instead
     // (each board has "view as student"). Each pair shows only while its switch in config.js (or env.js) is on.
     function updateRoomNav() {
         var f = (typeof CONFIG !== 'undefined' && CONFIG.features) || {};
         var on = !!authToken, admin = on && authRole === 'admin';
-        [['exam-nav', f.examRoom && on && !admin], ['practice-nav', f.practice && on && !admin],
-         ['exam-board-nav', f.examRoom && admin], ['practice-board-nav', f.practice && admin],
+        [['exam-nav', f.examRoom && on && !admin], ['practice-nav', f.practice && on && !admin], ['quiz-nav', f.practice && on && !admin],
+         ['exam-board-nav', f.examRoom && admin], ['practice-board-nav', f.practice && admin], ['quiz-board-nav', f.practice && admin],
          ['profile-nav', on]].forEach(function (x) {
             var el = document.getElementById(x[0]);
             if (el) el.style.display = x[1] ? '' : 'none';
@@ -403,12 +403,12 @@
         }
     };
 
-    // The exam room, the practice room, the two boards and a lecture quest room send a student without a login here with
+    // The exam room, the practice room, the quiz rooms, the three boards and a lecture quest room send a student without a login here with
     // ?next=<page>; after a real login the portal sends them back. Only these pages are accepted.
     function loginReturnPage() {
         var next = new URLSearchParams(location.search).get('next') || '';
         if (/^lectures\/visualizations\/[a-z-]+-quest\.html\?room=[a-z0-9-]+$/.test(next)) return next;   // a lecture quest room
-        return /^(exam|practice|exam-board|practice-board)\.html(\?[^#]*)?$/.test(next) ? next : '';
+        return /^(exam|practice|exam-board|practice-board|quiz-rooms|quiz-board)\.html(\?[^#]*)?$/.test(next) ? next : '';
     }
 
     function finishLogin(name, authenticated) {
@@ -3556,9 +3556,11 @@
                     links.push(['admin panel', "window.location.hash='admin'"]);
                     if (f.examRoom) links.push(['exam board', "window.location.href='exam-board.html'"]);
                     if (f.practice) links.push(['practice board', "window.location.href='practice-board.html'"]);
+                    if (f.practice) links.push(['quiz board', "window.location.href='quiz-board.html'"]);
                 } else {
                     links.push(['my grades', "window.location.hash='grades'"]);
                     if (f.practice) links.push(['practice', "window.location.href='practice.html'"]);
+                    if (f.practice) links.push(['quiz rooms', "window.location.href='quiz-rooms.html'"]);
                     if (f.examRoom) links.push(['exam room', "window.location.href='exam.html'"]);
                 }
                 html += '<div class="admin-header" style="margin-top:22px">// go to</div><div class="profile-links">' + links.map(function (l) {

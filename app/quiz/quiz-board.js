@@ -1,0 +1,207 @@
+/* Quiz board for the instructor: each lecture quiz room's session (when it opens and closes, and an optional half-XP
+   window after closing), who is in the room now, every student's stars and each puzzle's numbers. Every route checks the
+   admin role on the server: GET /api/admin/practice/quests, POST /api/admin/practice/quests/schedule. */
+(function () {
+    'use strict';
+    var API = ((typeof CONFIG !== 'undefined' && CONFIG.server && CONFIG.server.url) || '').replace(/\/+$/, '');
+    var q = new URLSearchParams(location.search);
+    if (q.get('api')) API = q.get('api').replace(/\/+$/, '');
+    var PAGE = 'quiz-board.html';
+    var T = window.QuizTime;
+    var token = sessionStorage.getItem('authToken') || '';
+    var data = null, editing = false, lastState = '';
+    var LABEL = { open: 'OPEN', late: 'HALF XP', scheduled: 'SCHEDULED', closed: 'CLOSED', none: 'NO SESSION' };
+
+    function $(id) { return document.getElementById(id); }
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+    function qs() { return q.get('api') ? '?api=' + encodeURIComponent(API) : ''; }
+    function api(path, body) {
+        var h = { 'Content-Type': 'application/json' };
+        if (token) h.Authorization = 'Bearer ' + token;
+        return fetch(API + path, { method: body ? 'POST' : 'GET', headers: h, mode: 'cors', body: body ? JSON.stringify(body) : undefined })
+            .then(function (r) {
+                return r.json().catch(function () { return {}; }).then(function (d) {
+                    if (!r.ok) { var e = new Error(d.error || ('HTTP ' + r.status)); e.status = r.status; throw e; }
+                    return d;
+                });
+            });
+    }
+    function toPortal() { location.replace('index.html?next=' + encodeURIComponent(PAGE + location.search)); }
+    function notInstructor(msg) {
+        $('app').classList.add('hidden');
+        $('screen').classList.remove('hidden');
+        $('screen-body').innerHTML = '<p class="prompt">quiz board</p><p class="err">' + esc(msg) + '</p>' +
+            '<p>Log in on the portal with the instructor account, then open this page again.</p>' +
+            '<p class="acts"><a class="btn btn-tool" href="quiz-rooms.html">quiz rooms ▶</a><a class="btn btn-tool" href="index.html#browse">← menu</a></p>';
+    }
+    function job(kind, text) {
+        $('job').className = 'job ' + kind;
+        $('job').textContent = text;
+        if (kind !== 'busy') setTimeout(function () { if ($('job').textContent === text) $('job').className = 'job hidden'; }, 6000);
+    }
+
+    function load() {
+        if (!token) { toPortal(); return; }
+        return api('/api/admin/practice/quests').then(function (d) {
+            T.sync(d.now);
+            data = d;
+            $('screen').classList.add('hidden');
+            $('app').classList.remove('hidden');
+            var a = document.activeElement, inForm = a && a.closest && a.closest('form.sched');
+            if (!editing && !inForm) draw(); else drawTables();
+        }).catch(function (err) {
+            if (err.status === 401) { sessionStorage.removeItem('authToken'); toPortal(); }
+            else if (err.status === 403) notInstructor('Only the instructor can open the quiz board.');
+            else job('error', 'error: ' + err.message);
+        });
+    }
+
+    // ── one room: its session form, the students and the puzzles ──
+    function headHtml(x) {
+        var sch = x.schedule, st = T.state(sch), at = T.nextChange(sch), live = x.students.filter(function (s) { return s.connected; }).length;
+        var what = st === 'scheduled' ? 'opens in' : st === 'open' ? 'closes in' : st === 'late' ? 'half XP ends in' : '';
+        return '<span class="pill s-' + st + '"><span class="dotlive" aria-hidden="true"></span>' + LABEL[st] + '</span>' +
+            (what ? '<span class="muted">' + what + ' <span class="left" data-left>' + esc(T.left(at - T.now())) + '</span></span>' : '') +
+            '<span class="muted">· ' + live + ' in the room now</span>';
+    }
+    function formHtml(x) {
+        var sch = x.schedule, st = T.state(sch), t = T.now();
+        // no session yet, or an old one: suggest the next quarter hour, for 45 minutes
+        var o = sch.opens_at, c = sch.closes_at;
+        if (st === 'none' || st === 'closed') { o = Math.ceil(t / 900) * 900; c = o + 45 * 60; }
+        var lu = st === 'none' || st === 'closed' ? null : sch.late_until;
+        var stop = st === 'open' || st === 'late' ? '<button class="btn btn-tool" type="button" data-act="close">Close now</button>'
+            : st === 'scheduled' ? '<button class="btn btn-tool" type="button" data-act="close">Cancel the session</button>'
+            : st === 'closed' ? '<button class="btn btn-tool" type="button" data-act="clear">Clear the old session</button>' : '';
+        return '<form class="sched" data-topic="' + esc(x.id) + '" novalidate>' +
+            '<div class="sched-row">' +
+            '<label>Opens<input class="input" type="datetime-local" name="opens" value="' + esc(T.toInput(o)) + '" required></label>' +
+            '<label>Closes<input class="input" type="datetime-local" name="closes" value="' + esc(T.toInput(c)) + '" required></label>' +
+            '<label><span>Half XP until <span class="muted">(optional)</span></span><input class="input" type="datetime-local" name="late" value="' + esc(T.toInput(lu)) + '"></label>' +
+            '</div>' +
+            '<p class="err hidden" role="alert"></p>' +
+            '<div class="acts"><button class="btn btn-fill" type="submit">' + (st === 'none' || st === 'closed' ? 'Schedule the session' : 'Save the times') + '</button>' +
+            '<button class="btn btn-tool" type="button" data-act="undo">Undo changes</button>' + stop + '</div>' +
+            '<div class="quick">Or open it now for <input class="input small" type="number" name="minutes" min="1" max="1440" step="5" value="45" aria-label="Minutes"> minutes' +
+            '<button class="btn btn-go" type="button" data-act="open">Open now</button></div>' +
+            (sch.set_by ? '<p class="hint">Last set by ' + esc(sch.set_by) + ', ' + esc(T.when(sch.set_at)) + '.</p>' : '') +
+            '</form>';
+    }
+    function studentsHtml(x) {
+        if (!x.students.length) return '<p class="muted">Nobody has played this room yet.</p>';
+        var cell = function (s, l) {
+            var a = s.stars['quest-' + x.id + '-' + l.id + '-try'] || 0, b = s.stars['quest-' + x.id + '-' + l.id + '-solve'] || 0;
+            return '<td class="num" data-label="' + esc(l.label) + '" title="' + esc(l.title) + ': try ' + a + ' star(s), solve ' + b + ' star(s)">' +
+                (a || b ? '<span style="color:var(--yellow)">' + a + '</span> / <span style="color:var(--yellow)">' + b + '</span>' : '<span class="muted">·</span>') + '</td>';
+        };
+        var total = function (s) { return Object.keys(s.stars).reduce(function (n, k) { return n + s.stars[k]; }, 0); };
+        x.levels.forEach(function (l, i) { l.label = 'L' + (i + 1); });
+        return '<div class="tbl-wrap"><table class="tbl tbl-stack"><thead><tr><th>Student</th><th>Room</th>' +
+            x.levels.map(function (l, i) { return '<th class="num" title="' + esc(l.title) + '">L' + (i + 1) + '</th>'; }).join('') + '<th class="num">★</th></tr></thead><tbody>' +
+            x.students.map(function (s) {
+                return '<tr><td class="wide">' + esc(s.id) + '<br><span class="muted">' + esc(s.name) + '</span></td><td data-label="Room">' +
+                    (s.connected ? (s.locked ? '<span class="st-bad">locked</span>' : '<span class="st-ok">in</span>') : '<span class="muted">away</span>') + '</td>' +
+                    x.levels.map(function (l) { return cell(s, l); }).join('') + '<td class="num" data-label="★">' + total(s) + '</td></tr>';
+            }).join('') + '</tbody></table></div><p class="hint">Each level shows try / solve stars (0 to 3). ' +
+            x.levels.map(function (l, i) { return 'L' + (i + 1) + ' ' + esc(l.title); }).join(', ') + '.</p>';
+    }
+    function puzzlesHtml(x) {
+        return '<div class="tbl-wrap"><table class="tbl tbl-stack"><thead><tr><th>Puzzle</th><th class="num">Started</th><th class="num">Solved</th><th class="num">Wrong checks (avg)</th><th class="num">Hints</th><th>Most common mistake</th></tr></thead><tbody>' +
+            x.puzzles.map(function (p) {
+                return '<tr><td class="wide">' + esc(p.level) + ' · ' + esc(p.stage) + '</td><td class="num" data-label="Started">' + esc(p.started) + '</td><td class="num" data-label="Solved">' + esc(p.solved) + '</td>' +
+                    '<td class="num" data-label="Wrong">' + esc(p.wrong_avg == null ? '—' : p.wrong_avg) + '</td><td class="num" data-label="Hints">' + esc(p.hints) + '</td>' +
+                    '<td class="wide" data-label="Most common mistake">' + (p.top_fail ? esc(p.top_fail) + ' <span class="muted">× ' + esc(p.top_fail_n) + '</span>' : '<span class="muted">—</span>') + '</td></tr>';
+            }).join('') + '</tbody></table></div>';
+    }
+
+    function draw() {
+        $('errors').classList.toggle('hidden', !data.errors.length);
+        $('errors').textContent = data.errors.length ? 'Quiz files that did not load: ' + data.errors.join('; ') : '';
+        if (!data.quests.length) {
+            $('rooms').innerHTML = '<p class="muted">No quiz rooms on this server: copy server/practice/private/quests/*.py and run examctl install.</p>';
+            return;
+        }
+        $('rooms').innerHTML = data.quests.map(function (x) {
+            return '<section class="panel" data-room="' + esc(x.id) + '">' +
+                '<div class="room-head"><h3>' + esc(x.title) + ' <span class="muted">· ' + esc(x.lecture) + '</span></h3>' +
+                '<a class="btn btn-tool" href="' + esc(x.page) + '?room=' + esc(x.id) + qs().replace('?', '&') + '" target="_blank" rel="noopener">open the room page ↗</a></div>' +
+                '<div class="qr-top" data-head>' + headHtml(x) + '</div>' + formHtml(x) +
+                '<details open><summary>Students</summary><div data-students style="margin-top:10px">' + studentsHtml(x) + '</div></details>' +
+                '<details><summary>Puzzles</summary><div data-puzzles style="margin-top:10px">' + puzzlesHtml(x) + '</div></details></section>';
+        }).join('');
+        lastState = data.quests.map(function (x) { return T.state(x.schedule); }).join();
+        wire();
+    }
+    // while a form is being changed, only the tables and the heads are drawn again
+    function drawTables() {
+        data.quests.forEach(function (x) {
+            var sec = document.querySelector('[data-room="' + x.id + '"]');
+            if (!sec) return;
+            sec.querySelector('[data-head]').innerHTML = headHtml(x);
+            sec.querySelector('[data-students]').innerHTML = studentsHtml(x);
+            sec.querySelector('[data-puzzles]').innerHTML = puzzlesHtml(x);
+        });
+    }
+
+    function fail(f, msg) { var e = f.querySelector('.err'); e.textContent = msg; e.classList.toggle('hidden', !msg); }
+    function send(f, body, ok) {
+        body.topic = f.getAttribute('data-topic');
+        job('busy', 'saving…');
+        return api('/api/admin/practice/quests/schedule', body).then(function () {
+            editing = false; job('ok', ok); return load();
+        }).catch(function (err) { fail(f, err.message); job('error', 'error: ' + err.message); });
+    }
+    function wire() {
+        document.querySelectorAll('form.sched').forEach(function (f) {
+            var x = data.quests.filter(function (y) { return y.id === f.getAttribute('data-topic'); })[0];
+            f.addEventListener('input', function () { editing = true; fail(f, ''); });
+            f.addEventListener('submit', function (e) {
+                e.preventDefault();
+                var o = T.fromInput(f.opens.value), c = T.fromInput(f.closes.value), lu = T.fromInput(f.late.value);
+                if (o == null || c == null) { fail(f, 'Set both the opening and the closing time.'); return; }
+                if (c <= o) { fail(f, 'The room must close after it opens.'); return; }
+                if (lu != null && lu <= c) { fail(f, 'The half-XP window must end after the room closes.'); return; }
+                send(f, { opens_at: o, closes_at: c, late_until: lu }, 'Saved: opens ' + T.when(o) + ', closes ' + T.clock(c, o) + '.');
+            });
+            f.querySelectorAll('[data-act]').forEach(function (b) {
+                b.addEventListener('click', function () {
+                    var act = b.getAttribute('data-act'), live = x.students.filter(function (s) { return s.connected; }).length;
+                    if (act === 'undo') { editing = false; draw(); return; }
+                    if (act === 'open') {
+                        var m = Number(f.minutes.value) || 0;
+                        if (m < 1 || m > 1440) { fail(f, 'Open it for 1 minute to 24 hours.'); return; }
+                        send(f, { now: 'open', minutes: m }, 'Open now, for ' + m + ' minutes.');
+                        return;
+                    }
+                    if (act === 'close') {
+                        var st = T.state(x.schedule);
+                        if (st !== 'scheduled' && live && !window.confirm('Close the room now? ' + live + ' student(s) are in it: they can finish nothing more for XP.')) return;
+                        send(f, { now: 'close' }, st === 'scheduled' ? 'Session cancelled.' : 'Room closed.');
+                        return;
+                    }
+                    if (act === 'clear') send(f, { now: 'clear' }, 'Old session cleared.');
+                });
+            });
+        });
+    }
+
+    // every second: the countdowns; when a room opens or closes, ask the server again
+    function onTick() {
+        if (!data) return;
+        var s = data.quests.map(function (x) { return T.state(x.schedule); }).join();
+        if (s !== lastState) { lastState = s; load(); return; }
+        data.quests.forEach(function (x) {
+            var el = document.querySelector('[data-room="' + x.id + '"] [data-left]'), at = T.nextChange(x.schedule);
+            if (el && at) el.textContent = T.left(at - T.now());
+        });
+    }
+
+    $('to-practice').href = 'practice-board.html' + qs();
+    load();
+    setInterval(onTick, 1000);
+    setInterval(function () { if (!document.hidden) load(); }, 5000);
+})();

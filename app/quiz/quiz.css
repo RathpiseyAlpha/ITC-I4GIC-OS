@@ -1,0 +1,57 @@
+/* Quiz rooms (quiz-rooms.html) and the quiz board (quiz-board.html): the exam room's look (exam.css) and the practice
+   page's layout (practice.css), plus the room cards, the state pills and the schedule form. */
+
+.qr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 14px; }
+.qr-card { display: grid; gap: 10px; align-content: start; padding: 16px 18px; border: 1px solid var(--border-strong); border-radius: var(--r-card);
+  background: var(--terminal-bg); min-width: 0; }
+.qr-card.s-open { border-color: var(--green-dim); box-shadow: 0 0 14px rgba(0, 255, 65, 0.12); }
+.qr-card.s-late { border-color: var(--yellow); }
+.qr-card.s-scheduled { border-color: var(--cyan); border-style: dashed; }
+.qr-card h3 { margin: 0; font-size: 17px; color: var(--white); line-height: 1.35; }
+.qr-card .lect { color: var(--comment); font-size: 13px; }
+.qr-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; border: 1px solid currentColor; font-size: 13px; font-weight: 600;
+  letter-spacing: 0.5px; white-space: nowrap; }
+.pill.s-open { color: var(--green); background: var(--wash-green); }
+.pill.s-late { color: var(--yellow); background: var(--wash-yellow); }
+.pill.s-scheduled { color: var(--cyan); background: var(--wash-cyan); }
+.pill.s-closed, .pill.s-none { color: var(--gray); }
+.pill .dotlive { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.pill.s-open .dotlive { animation: qr-pulse 1.6s ease-in-out infinite; }
+@keyframes qr-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .pill.s-open .dotlive { animation: none; } }
+.left { font-variant-numeric: tabular-nums; }
+.times { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; font-family: var(--font-sans); font-size: 14px; }
+.times .k { display: inline-block; min-width: 6.5em; color: var(--gray); }
+.prog { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 14px; }
+.prog .bar { flex: 1 1 8em; height: 8px; border-radius: 4px; background: var(--raised); border: 1px solid var(--border); overflow: hidden; min-width: 6em; }
+.prog .bar i { display: block; height: 100%; background: var(--green-dim); }
+.prog .stars { color: var(--yellow); white-space: nowrap; }
+.acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.rules { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; font-family: var(--font-sans); font-size: 14px; line-height: 1.5; max-width: 90ch; }
+
+/* the board's schedule form */
+.sched { display: grid; gap: 12px; }
+.sched-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 10px 14px; align-items: end; }
+.sched label { display: grid; gap: 4px; font-family: var(--font-sans); font-size: 14px; color: var(--gray); min-width: 0; }
+.sched-row input { width: 100%; min-width: 0; min-height: 36px; padding: 4px 8px; font-size: 15px; }
+.sched .check { color: var(--white); }
+.sched .err { margin: 0; color: var(--red); font-family: var(--font-sans); }
+.quick { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-family: var(--font-sans); font-size: 14px; }
+.quick input.input { width: 5.5em; min-height: 36px; }
+.room-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.room-head h3 { flex: 1 1 14em; }
+.tbl td .muted { font-size: 13px; }
+[data-room] > *, [data-room] details > div { min-width: 0; }   /* grid items: never wider than the panel */
+@media (max-width: 600px) {
+  .qr-card { padding: 14px; } .ph { padding: 10px; }
+  [data-room].panel { padding: 12px; }
+  /* the tables become one small grid per row: never a sideways scroll */
+  .tbl.tbl-stack thead { display: none; }
+  .tbl.tbl-stack, .tbl.tbl-stack tbody { display: block; }
+  .tbl.tbl-stack tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(4.2em, 1fr)); gap: 4px 10px; padding: 10px 12px; border-top: 1px solid var(--border); }
+  .tbl.tbl-stack tr:first-child { border-top: 0; }
+  .tbl.tbl-stack td { border: 0; padding: 0; text-align: left !important; font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
+  .tbl.tbl-stack td[data-label]::before { content: attr(data-label); display: block; color: var(--gray); font-size: 12px; }
+  .tbl.tbl-stack td.wide { grid-column: 1 / -1; }
+}

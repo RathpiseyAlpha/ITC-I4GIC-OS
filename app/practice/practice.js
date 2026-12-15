@@ -140,38 +140,17 @@
         renderProfile();
         renderBoard();
         renderRoadmap();
-        loadQuests();
+        $('h-quiz').classList.toggle('hidden', !!h.preview);
         showTab(tab);
-    }
-
-    // ── The Lecture quests tab: the puzzle rooms your instructor has opened (server/practice/quests.py) ──
-    // A room is the topic's own page (e.g. the Semaphore Quest) opened with ?room=<topic>: full screen, the practice
-    // room's lock, and XP that counts here.
-    function loadQuests() {
-        if (AS) { $('quests').innerHTML = '<p class="muted"># quests are played on their own page.</p>'; return; }
-        api('/api/practice/quests').then(function (d) {
-            var open = d.quests.filter(function (x) { return x.release.open; });
-            $('quest-count').textContent = open.length ? '· ' + open.length + ' open' : '';
-            if (!d.quests.length) { $('quests').innerHTML = '<p class="muted"># no lecture quests on this server yet.</p>'; return; }
-            $('quests').innerHTML = '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Quest</th><th>Lecture</th><th class="num">Cleared</th><th class="num">Stars</th><th>Room</th></tr></thead><tbody>' +
-                d.quests.map(function (x) {
-                    var r = x.release, until = r.closes_at ? new Date(r.closes_at * 1000).toLocaleString() : '';
-                    var room = r.open ? '<a class="btn btn-fill" href="' + esc(x.page) + '?room=' + encodeURIComponent(x.id) + '">enter ▶</a>' +
-                        (r.late ? ' <span class="muted">full XP closed; half XP now</span>' : until ? ' <span class="muted">full XP until ' + esc(until) + '</span>' : '')
-                        : '<span class="muted">closed · <a href="' + esc(x.page) + '">watch the examples</a></span>';
-                    return '<tr><td><b>' + esc(x.title) + '</b></td><td>' + esc(x.lecture) + '</td><td class="num">' + esc(x.cleared) + ' / ' + esc(x.total) + '</td>' +
-                        '<td class="num">' + esc(x.stars) + ' / ' + esc(x.max_stars) + '</td><td>' + room + '</td></tr>';
-                }).join('') + '</tbody></table></div><p class="comment"># each level: watch an example, try a twin, solve one alone. Try 10 XP, Solve 20 XP, the first time. Your instructor opens a room in class.</p>';
-        }).catch(function () { $('quests').innerHTML = '<p class="muted"># the quests could not be loaded.</p>'; });
     }
 
     // ── The Roadmap tab: six stages of drills and quizzes, and the skills they train ──
     var tab = 'map';
-    try { tab = { road: 'road', quest: 'quest' }[sessionStorage.getItem('os-practice-tab')] || 'map'; } catch (e) {}
+    try { tab = { road: 'road' }[sessionStorage.getItem('os-practice-tab')] || 'map'; } catch (e) {}
     function showTab(name) {
         tab = name;
         try { sessionStorage.setItem('os-practice-tab', name); } catch (e) {}
-        ['map', 'road', 'quest'].forEach(function (t) {
+        ['map', 'road'].forEach(function (t) {
             $('tab-' + t).setAttribute('aria-selected', t === name ? 'true' : 'false');
             $(t + '-win').classList.toggle('hidden', t !== name);
         });

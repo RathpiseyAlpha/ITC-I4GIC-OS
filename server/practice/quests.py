@@ -1,4 +1,5 @@
-"""Lecture quests: puzzle rooms for the lecture topics, in the practice room (XP, ranks, the board).
+"""Lecture quests: the quiz rooms for the lecture topics, with their own pages (quiz-rooms.html for students,
+quiz-board.html for the instructor) and their XP in the practice ledger (XP, ranks, the board).
 
 A quest is a topic's game page (for semaphores, lectures/visualizations/semaphore-quest.html). On the public site the
 page shows each level's solved example (Watch) and lets anyone play the Try and Solve stages anonymously, with nothing
@@ -7,10 +8,11 @@ quiz socket to the gateway (the practice room's lock), and the puzzles, checks, 
 
     private/quests/<topic>.py   TOPIC, LEVELS, make(i, seed) -> [watch, try, solve] with reference answers (git-ignored)
     questkit.py                 the checker (a copy of quest-engine.js)
-    /srv/practice/quests.json   which rooms are released and until when (written by the board)
+    /srv/practice/quests.json   each room's schedule: opens_at, closes_at, late_until (written by the quiz board)
 
 Each Try and Solve stage is an exercise of its own in the ledger: id quest-<topic>-<level>-try / -solve, level "quest",
-10 and 20 XP (the usual hint share and no-hint bonus; half after the room's closing time). Replaying earns nothing.
+10 and 20 XP (the usual hint share and no-hint bonus; half in the optional window after closing). Replaying earns nothing.
+A room is played for XP only between its opening and closing times (and in that window); before and after it is closed.
 The run record of a stage keeps the attempt (new values with "new values"), the hint, the wrong checks, the wait after a
 wrong check, the best stars and the failures (for the board's "most common mistake").
 """
@@ -164,21 +166,85 @@ def clear_entry(user, meta, run, late, now):
             "attempt": int(run.get("attempt", 1)), "checks": int(run.get("checks", 0)), "stars": int(run.get("best", 0))}
 
 
-# ── release: which rooms are open, until when ─────────────────────────────────────────────────────
+# ── schedule: when each quiz room opens and closes (set on the quiz board, quiz-board.html) ─────────────────────
 
-def releases():
+def schedules():
     return prac.read_json(prac.var() / "quests.json", {})
 
 
-def save_releases(d):
+def save_schedules(d):
     prac.write_json(prac.var() / "quests.json", d)
 
 
-def release_state(topic, now=None):
-    """{'open': bool, 'late': bool, 'closes_at': ts or None, 'released_at': ts or None}"""
+def _num(x):
+    try:
+        return float(x) if x is not None and x != "" else None
+    except (TypeError, ValueError):
+        raise ValueError("a time is a number of seconds")
+
+
+def room_state(topic, now=None):
+    """The room's schedule and what it means now, from the server's clock.
+    state: none (no session set), scheduled (opens later), open (full XP), late (the optional window after closing: half
+    XP), closed. open: the room can be played for XP now (open or late); late: a solve now earns half."""
     now = now or time.time()
-    r = releases().get(topic) or {}
-    is_open = bool(r.get("open"))
-    closes = r.get("closes_at")
-    return {"open": is_open, "late": bool(is_open and closes and now > float(closes)), "closes_at": closes,
-            "released_at": r.get("released_at")}
+    r = schedules().get(topic) or {}
+    o, c, lu = r.get("opens_at"), r.get("closes_at"), r.get("late_until")
+    if not o or not c:
+        state = "none"
+    elif now < o:
+        state = "scheduled"
+    elif now < c:
+        state = "open"
+    elif lu and now < lu:
+        state = "late"
+    else:
+        state = "closed"
+    return {"state": state, "open": state in ("open", "late"), "late": state == "late", "opens_at": o, "closes_at": c,
+            "late_until": lu, "now": now, "set_by": r.get("by", ""), "set_at": r.get("set_at")}
+
+
+def set_schedule(topic, body, now, by):
+    """Change a room's schedule from the board. body: {opens_at, closes_at, late_until} (seconds; late_until may be
+    empty), or {now: "open", minutes} (open now for that many minutes), {now: "close"} (close now, no late window), or
+    {now: "clear"} (no session). Returns the new room_state; ValueError with a message for the board."""
+    d = schedules()
+    r = dict(d.get(topic) or {})
+    act = body.get("now")
+    if act == "clear":
+        d.pop(topic, None)
+        save_schedules(d)
+        return room_state(topic, now)
+    if act == "open":
+        try:
+            minutes = float(body.get("minutes") or 0)
+        except (TypeError, ValueError):
+            raise ValueError("minutes is a number")
+        if not 1 <= minutes <= 24 * 60:
+            raise ValueError("Open it for 1 minute to 24 hours.")
+        r.update(opens_at=now, closes_at=now + minutes * 60, late_until=None)
+    elif act == "close":
+        if not r.get("opens_at") or room_state(topic, now)["state"] in ("none", "closed"):
+            raise ValueError("The room is not open.")
+        if r["opens_at"] > now:        # still scheduled: closing it cancels the session
+            d.pop(topic, None)
+            save_schedules(d)
+            return room_state(topic, now)
+        r.update(closes_at=now, late_until=None)
+    elif act:
+        raise ValueError("now is open, close or clear")
+    else:
+        o, c, lu = _num(body.get("opens_at")), _num(body.get("closes_at")), _num(body.get("late_until"))
+        if o is None or c is None:
+            raise ValueError("Set both the opening and the closing time.")
+        if c <= o:
+            raise ValueError("The room must close after it opens.")
+        if lu is not None and lu <= c:
+            raise ValueError("The half-XP window must end after the room closes.")
+        if max(c, lu or 0) <= now:
+            raise ValueError("These times are already over: the room would stay closed.")
+        r.update(opens_at=o, closes_at=c, late_until=lu)
+    r.update(by=by, set_at=now)
+    d[topic] = r
+    save_schedules(d)
+    return room_state(topic, now)

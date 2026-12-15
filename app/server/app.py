@@ -4026,7 +4026,8 @@ def route_practice_quiz_submit():
     return jsonify({"result": res, "award": award, "state": qz.state(run, meta["minutes"], now)})
 
 
-# ── Lecture quests: puzzle rooms for the lecture topics (server/practice/quests.py) ─────────────────
+# ── Lecture quests: the quiz rooms for the lecture topics (server/practice/quests.py) ─────────────────
+# Students find the rooms on quiz-rooms.html; the instructor sets each room's opening and closing time on quiz-board.html.
 # The topic's page (e.g. lectures/visualizations/semaphore-quest.html?room=semaphores) is the room. The student enters it
 # (fullscreen, a quiz socket to the gateway: the practice room's lock), asks for a stage's puzzle, and sends answers here;
 # the API builds the puzzle again from the student's own values, checks it with questkit and pays XP from the ledger.
@@ -4068,13 +4069,17 @@ def _quest_target(need_stage=True):
     return common, prac, qs, user, mod, level, stage, None
 
 
-def _quest_closed(common, qs, topic):
+_QUEST_SHUT = {"none": "This quiz room has no session yet: your instructor sets its opening time.",
+               "scheduled": "This quiz room is not open yet.",
+               "closed": "This quiz room is closed: its session has ended."}
+
+
+def _quest_closed(common, qs, topic, now=None):
+    """Why the room cannot be played for XP now ("" when it can): practice is off, an exam runs, or the room's schedule."""
     open_, why = _practice_open(common)
     if not open_:
         return why
-    if not qs.release_state(topic)["open"]:
-        return "This quest room is not open: your instructor opens it in class."
-    return ""
+    return _QUEST_SHUT.get(qs.room_state(topic, now)["state"], "")
 
 
 def _quest_progress(prac, qs, mod, user, st=None):
@@ -4101,23 +4106,25 @@ def _quest_run_view(qs, run, now):
 @app.route("/api/practice/quests")
 @auth_required
 def route_practice_quests():
-    """The released rooms, for the practice page's Lecture quests tab."""
+    """Every quiz room with its schedule and the student's progress, for quiz-rooms.html."""
     common, prac, qs = _quest_mods()
     if not qs:
         return jsonify({"quests": []})
     user, err = _practice_target()
     if err:
         return jsonify({"error": err[0]}), err[1]
+    now = time.time()
     st = prac.standings(prac.ledger(), prac.all_metas()).get(user) or prac.empty_standing()
     out = []
     for tid, mod in qs.catalog().items():
-        rel = qs.release_state(tid)
         lv = _quest_progress(prac, qs, mod, user, st)
         done = sum(1 for x in lv for s in x["stages"].values() if s["cleared"])
+        xp = sum(s["xp"] for x in lv for s in x["stages"].values() if s["cleared"])
         out.append({"id": tid, "title": mod.TOPIC["title"], "lecture": mod.TOPIC.get("lecture", ""), "page": mod.TOPIC["page"],
-                    "release": rel, "cleared": done, "total": 2 * len(lv),
-                    "stars": sum(s["best"] for x in lv for s in x["stages"].values()), "max_stars": 6 * len(lv)})
-    return jsonify({"quests": out})
+                    "schedule": qs.room_state(tid, now), "closed_why": _quest_closed(common, qs, tid, now), "cleared": done,
+                    "total": 2 * len(lv), "levels": len(lv), "stars": sum(s["best"] for x in lv for s in x["stages"].values()),
+                    "max_stars": 6 * len(lv)})
+    return jsonify({"quests": out, "now": now, "me": {"id": _USER_TO_SID.get(user, ""), "user": user}})
 
 
 @app.route("/api/practice/quest")
@@ -4131,8 +4138,9 @@ def route_practice_quest():
     profile, st = _practice_profile(prac, user, entries, allm, profs)
     room = prac.runs(user).get(qs.room_sid(tid)) or {}
     p = profs.get(user) or {}
-    return jsonify({"topic": dict(mod.TOPIC), "levels": _quest_progress(prac, qs, mod, user, st), "release": qs.release_state(tid),
-                    "closed_why": _quest_closed(common, qs, tid), "profile": {k: profile[k] for k in ("xp", "rank", "next", "week")},
+    now = time.time()
+    return jsonify({"topic": dict(mod.TOPIC), "levels": _quest_progress(prac, qs, mod, user, st), "schedule": qs.room_state(tid, now),
+                    "closed_why": _quest_closed(common, qs, tid, now), "now": now, "profile": {k: profile[k] for k in ("xp", "rank", "next", "week")},
                     "room": {"open": bool(room.get("open")), "attempt": int(room.get("attempt", 0))},
                     "me": {"id": _USER_TO_SID[user], "nick": p.get("nick", "")},
                     "rules": {"waits": list(qs.WAITS), "xp": qs.XP, "late_share": prac.LATE_SHARE, "hint_share": prac.HINT_SHARE[1]}})
@@ -4179,6 +4187,9 @@ def route_practice_quest_ticket():
     common, prac, qs, user, mod, _l, _s, err = _quest_target(need_stage=False)
     if err:
         return err
+    why = _quest_closed(common, qs, mod.TOPIC["id"])
+    if why:
+        return jsonify({"error": why}), 409
     rid = qs.room_sid(mod.TOPIC["id"])
     room = prac.runs(user).get(rid) or {}
     if not room.get("open"):
@@ -4234,6 +4245,9 @@ def route_practice_quest_hint():
         return err
     tid = mod.TOPIC["id"]
     now = time.time()
+    why = _quest_closed(common, qs, tid, now)
+    if why:
+        return jsonify({"error": why}), 409
     gate = _quest_room_gate(common, prac, qs, user, tid, now)
     if gate:
         return jsonify({"error": gate["message"], "gate": gate}), 423
@@ -4257,10 +4271,10 @@ def route_practice_quest_check():
     if err:
         return err
     tid = mod.TOPIC["id"]
-    why = _quest_closed(common, qs, tid)
+    now = time.time()
+    why = _quest_closed(common, qs, tid, now)
     if why:
         return jsonify({"error": why}), 409
-    now = time.time()
     gate = _quest_room_gate(common, prac, qs, user, tid, now)
     if gate:
         return jsonify({"error": gate["message"], "gate": gate}), 423
@@ -4291,7 +4305,7 @@ def route_practice_quest_check():
             entries = prac.ledger()
             before = prac.standings(entries, metas).get(user) or prac.empty_standing()
             first = i not in before["cleared"]
-            e = qs.clear_entry(user, metas[i], r, qs.release_state(tid, now)["late"], now)
+            e = qs.clear_entry(user, metas[i], r, qs.room_state(tid, now)["late"], now)
             prac.append_ledger(e)
             after = prac.standings(prac.ledger(), metas)[user]
             ri0, ri1 = prac.rank_of(before), prac.rank_of(after)
@@ -4313,7 +4327,7 @@ def route_practice_quest_check():
 @app.route("/api/admin/practice/quests")
 @admin_required
 def route_admin_practice_quests():
-    """The board's Quiz rooms tab: each room's release, every student's stars, and each puzzle's numbers."""
+    """The quiz board: each room's schedule, who is in it, every student's stars, and each puzzle's numbers."""
     common, prac, qs = _quest_mods()
     if not qs:
         return jsonify({"quests": [], "errors": ["quests.py not loaded"]})
@@ -4356,14 +4370,15 @@ def route_admin_practice_quests():
                             "wrong_avg": round(s["wrong"] / s["started"], 1) if s["started"] else None, "hints": s["hints"],
                             "top_fail": top[0][0] if top else "", "top_fail_n": top[0][1] if top else 0})
         out.append({"id": tid, "title": mod.TOPIC["title"], "lecture": mod.TOPIC.get("lecture", ""), "page": mod.TOPIC["page"],
-                    "release": qs.release_state(tid, now), "levels": [{"id": lv["id"], "title": lv["title"]} for lv in mod.LEVELS],
+                    "schedule": qs.room_state(tid, now), "levels": [{"id": lv["id"], "title": lv["title"]} for lv in mod.LEVELS],
                     "puzzles": puzzles, "students": students})
     return jsonify({"quests": out, "errors": qs.errors(), "now": now})
 
 
-@app.route("/api/admin/practice/quests/release", methods=["POST"])
+@app.route("/api/admin/practice/quests/schedule", methods=["POST"])
 @admin_required
-def route_admin_practice_quests_release():
+def route_admin_practice_quests_schedule():
+    """Set a quiz room's session: {topic, opens_at, closes_at, late_until} in seconds, or {topic, now: open|close|clear}."""
     common, prac, qs = _quest_mods()
     if not qs:
         return jsonify({"error": "Lecture quests are not installed on this server."}), 503
@@ -4371,22 +4386,12 @@ def route_admin_practice_quests_release():
     tid = str(body.get("topic", ""))
     if tid not in qs.catalog():
         return jsonify({"error": "Unknown quest."}), 404
-    closes = body.get("closes_at")
-    if closes is not None:
-        try:
-            closes = float(closes)
-        except (TypeError, ValueError):
-            return jsonify({"error": "closes_at is a time in seconds."}), 400
     with prac.locked():
-        rel = qs.releases()
-        r = rel.get(tid) or {}
-        if body.get("open"):
-            r.update(open=True, closes_at=closes, released_at=r.get("released_at") or time.time())
-        else:
-            r.update(open=False)
-        rel[tid] = r
-        qs.save_releases(rel)
-    return jsonify({"release": qs.release_state(tid)})
+        try:
+            st = qs.set_schedule(tid, body, time.time(), request._session["username"])  # type: ignore
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
+    return jsonify({"schedule": st})
 
 
 @app.route("/api/practice/nick", methods=["POST"])
