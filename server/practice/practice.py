@@ -248,6 +248,11 @@ def all_metas():
     out = metas()
     out.update({sid: meta_of(mod) for sid, mod in drills().items()})
     out.update(quizzes.metas())
+    try:
+        import quests   # lecture quests (puzzle rooms): two exercises per level, Try and Solve
+        out.update(quests.metas())
+    except Exception as e:   # a broken quest file must not take XP and ranks down with it
+        print("[practice] quests not loaded:", e, flush=True)
     return out
 
 
@@ -311,7 +316,7 @@ def hidden_picker(key, user, sid, attempt):
 
 def first_clear_xp(base, level, hints, late, fast):
     x = base * HINT_SHARE[max(0, min(3, int(hints)))]
-    if hints == 0 and level != "quiz":   # a quiz has no "no hints" bonus (10 XP, or 9 with its hint)
+    if hints == 0 and level != "quiz":   # a quiz has no "no hints" bonus (10 XP, or 9 with its hint); a quest has
         x += base * NO_HINT_BONUS
     if level == "super" and fast:
         x += base * FAST_BONUS
@@ -353,8 +358,8 @@ def standings(entries, cat_meta, until=None, now=None):
                     u["clean"] = True
             else:
                 n = u["remix"].get(sid, 0)
-                # a drill or quiz played again (to revise) earns nothing: only scenarios pay for remixes
-                x = int(round(base * REMIX_SHARE)) if n < REMIX_MAX and level not in KINDS else 0
+                # a drill, quiz or quest played again (to revise) earns nothing: only scenarios pay for remixes
+                x = int(round(base * REMIX_SHARE)) if n < REMIX_MAX and level not in KINDS + ("quest",) else 0
                 u["remix"][sid] = n + 1
         elif e.get("kind") == "correction":
             x = int(e.get("xp", 0))

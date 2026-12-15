@@ -247,3 +247,31 @@ A quiz is now locked on the server, the way the shell is, by a **quiz session** 
   `test_roadmap_api.py` (the gate: no socket, other attempt, other quiz, a shell session, a stale or closed socket, locked, wait over but
   not released). Also tried in the browser against a local gateway (the pane refuses fullscreen, which gave the `fs_refused` lock and its
   doubling 8, 16, 32 s).
+
+## Lecture quests: puzzle rooms for the lectures (2026-12-16)
+
+A lecture topic's puzzle game (first: `lectures/visualizations/semaphore-quest.html`, Topic 7) played for XP in the practice room.
+
+- **Public page** (no `?room`): every level's **Watch** example, and the Try and Solve stages **anonymously** (checked in the
+  browser by `quest-engine.js`; no name, no XP, nothing stored). `quest-levels.js` carries no answers for Try and Solve.
+- **Class room** (`semaphore-quest.html?room=semaphores`, linked from the practice page's **Lecture quests** tab): the portal's
+  sign-in (the portal accepts `lectures/visualizations/<name>-quest.html?room=<topic>` as `next`), **Enter the room** goes full
+  screen and opens a quiz socket to the gateway (`k = "quiz"`, scenario `quest-<topic>`), so the practice room's lock and wait
+  apply. The page asks the API for each stage's puzzle and sends the answer; the API rebuilds the puzzle from the student's own
+  values, checks it with `questkit.py` (a Python copy of `quest-engine.js`) and pays XP from the ledger. A wrong answer returns
+  the breaking order as process indices; the page replays it with its own engine.
+- **Files.** `quests.py` (rules: ids, XP, stars, waits, release), `questkit.py` (the checker), `private/quests/<topic>.py`
+  (git-ignored: `TOPIC`, `LEVELS`, `make(i, seed)` with the reference answers; `examctl install` copies it to
+  `/opt/itc-os-exam/practice/private/quests/`, root:itc-exam 0640). `/srv/practice/quests.json` holds the releases.
+- **XP.** Each Try and Solve is an exercise of its own (`quest-<topic>-<level>-try|solve`, level `quest`): 10 and 20 XP with
+  the usual hint share (one hint, 90%) and no-hint bonus (+10%), half after the room's closing time. Replays and new values
+  earn nothing; stars (no hint, at most one wrong check, fewest tiles) are kept in the run record for the page and the board.
+  A wrong check waits 6, 12, 24, then 30 seconds (enforced by the API).
+- **Routes.** `GET /api/practice/quests`, `GET /api/practice/quest?topic=`, `POST /api/practice/quest/{enter,leave,ticket,stage,
+  hint,check}`; the instructor: `GET /api/admin/practice/quests`, `POST /api/admin/practice/quests/release`
+  (`{topic, open, closes_at}`). Check and hint go through `_quiz_gate` (a live socket for this room's attempt, lock off).
+- **Board.** Practice board → **Quiz rooms**: release a room for N minutes of full XP (or no closing time), close it, see who is in
+  the room, every student's try / solve stars per level, and per puzzle: started, solved, wrong checks, hints, the most common mistake.
+- **Tests.** `node tools/test_quest.cjs` (public: examples, empty puzzles, cards); `python3 server/practice/private/test_quests.py`
+  (private, WSL: the Python levels draw the same puzzles as the JavaScript ones, every reference answer passes, Python and
+  JavaScript give the same verdict and breaking order on every case, and the API from release to XP and the board).

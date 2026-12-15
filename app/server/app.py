@@ -4026,6 +4026,369 @@ def route_practice_quiz_submit():
     return jsonify({"result": res, "award": award, "state": qz.state(run, meta["minutes"], now)})
 
 
+# ── Lecture quests: puzzle rooms for the lecture topics (server/practice/quests.py) ─────────────────
+# The topic's page (e.g. lectures/visualizations/semaphore-quest.html?room=semaphores) is the room. The student enters it
+# (fullscreen, a quiz socket to the gateway: the practice room's lock), asks for a stage's puzzle, and sends answers here;
+# the API builds the puzzle again from the student's own values, checks it with questkit and pays XP from the ledger.
+
+def _quest_mods():
+    common, prac = _practice_mods()
+    if not prac:
+        return None, None, None
+    import importlib
+    try:
+        qs = importlib.import_module("quests")
+    except Exception as exc:
+        print("[practice] quests not loaded:", exc, flush=True)
+        return common, prac, None
+    return common, prac, qs
+
+
+def _quest_target(need_stage=True):
+    """(common, prac, qs, user, mod, level, stage, err) for a quest route; err is a (response, status) pair or None."""
+    none = (None,) * 7
+    common, prac, qs = _quest_mods()
+    if not qs:
+        return none + ((jsonify({"error": "Lecture quests are not installed on this server."}), 503),)
+    user, err = _practice_target()
+    if err:
+        return none + ((jsonify({"error": err[0]}), err[1]),)
+    src = request.args if request.method == "GET" else _practice_body()
+    mod = qs.catalog().get(str(src.get("topic", "")))
+    if not mod:
+        return none + ((jsonify({"error": "Unknown quest."}), 404),)
+    level = stage = None
+    if need_stage:
+        try:
+            level, stage = int(src.get("level")), int(src.get("stage"))
+        except (TypeError, ValueError):
+            return none + ((jsonify({"error": "Which level and stage?"}), 400),)
+        if not (0 <= level < len(mod.LEVELS)) or stage not in (1, 2):
+            return none + ((jsonify({"error": "Unknown level or stage."}), 404),)
+    return common, prac, qs, user, mod, level, stage, None
+
+
+def _quest_closed(common, qs, topic):
+    open_, why = _practice_open(common)
+    if not open_:
+        return why
+    if not qs.release_state(topic)["open"]:
+        return "This quest room is not open: your instructor opens it in class."
+    return ""
+
+
+def _quest_progress(prac, qs, mod, user, st=None):
+    runs = prac.runs(user)
+    st = st or prac.standings(prac.ledger(), prac.all_metas()).get(user) or prac.empty_standing()
+    tid, levels = mod.TOPIC["id"], []
+    for lv in mod.LEVELS:
+        row = {"id": lv["id"], "title": lv["title"], "tag": lv.get("tag", ""), "stages": {}}
+        for sg in (1, 2):
+            i = qs.sid(tid, lv["id"], sg)
+            r = runs.get(i) or {}
+            row["stages"][str(sg)] = {"best": int(r.get("best", 0)), "cleared": i in st["cleared"], "xp": qs.XP[sg],
+                                      "started": bool(r.get("attempt"))}
+        levels.append(row)
+    return levels
+
+
+def _quest_run_view(qs, run, now):
+    left = max(0.0, float(run.get("wait_until", 0)) - now)
+    return {"attempt": int(run.get("attempt", 1)), "hint": bool(run.get("hint")), "wrong": int(run.get("wrong", 0)),
+            "checks": int(run.get("checks", 0)), "best": int(run.get("best", 0)), "wait_s": round(left, 1)}
+
+
+@app.route("/api/practice/quests")
+@auth_required
+def route_practice_quests():
+    """The released rooms, for the practice page's Lecture quests tab."""
+    common, prac, qs = _quest_mods()
+    if not qs:
+        return jsonify({"quests": []})
+    user, err = _practice_target()
+    if err:
+        return jsonify({"error": err[0]}), err[1]
+    st = prac.standings(prac.ledger(), prac.all_metas()).get(user) or prac.empty_standing()
+    out = []
+    for tid, mod in qs.catalog().items():
+        rel = qs.release_state(tid)
+        lv = _quest_progress(prac, qs, mod, user, st)
+        done = sum(1 for x in lv for s in x["stages"].values() if s["cleared"])
+        out.append({"id": tid, "title": mod.TOPIC["title"], "lecture": mod.TOPIC.get("lecture", ""), "page": mod.TOPIC["page"],
+                    "release": rel, "cleared": done, "total": 2 * len(lv),
+                    "stars": sum(s["best"] for x in lv for s in x["stages"].values()), "max_stars": 6 * len(lv)})
+    return jsonify({"quests": out})
+
+
+@app.route("/api/practice/quest")
+@auth_required
+def route_practice_quest():
+    common, prac, qs, user, mod, _l, _s, err = _quest_target(need_stage=False)
+    if err:
+        return err
+    tid = mod.TOPIC["id"]
+    entries, allm, profs = prac.ledger(), prac.all_metas(), prac.profiles()
+    profile, st = _practice_profile(prac, user, entries, allm, profs)
+    room = prac.runs(user).get(qs.room_sid(tid)) or {}
+    p = profs.get(user) or {}
+    return jsonify({"topic": dict(mod.TOPIC), "levels": _quest_progress(prac, qs, mod, user, st), "release": qs.release_state(tid),
+                    "closed_why": _quest_closed(common, qs, tid), "profile": {k: profile[k] for k in ("xp", "rank", "next", "week")},
+                    "room": {"open": bool(room.get("open")), "attempt": int(room.get("attempt", 0))},
+                    "me": {"id": _USER_TO_SID[user], "nick": p.get("nick", "")},
+                    "rules": {"waits": list(qs.WAITS), "xp": qs.XP, "late_share": prac.LATE_SHARE, "hint_share": prac.HINT_SHARE[1]}})
+
+
+@app.route("/api/practice/quest/enter", methods=["POST"])
+@auth_required
+def route_practice_quest_enter():
+    common, prac, qs, user, mod, _l, _s, err = _quest_target(need_stage=False)
+    if err:
+        return err
+    why = _quest_closed(common, qs, mod.TOPIC["id"])
+    if why:
+        return jsonify({"error": why}), 409
+    rid = qs.room_sid(mod.TOPIC["id"])
+    with prac.locked():
+        runs = prac.runs(user)
+        room = runs.get(rid) or {}
+        room.update(attempt=int(room.get("attempt", 0)) + 1, open=True, entered=time.time())
+        runs[rid] = room
+        prac.save_runs(user, runs)
+    return jsonify({"room": {"open": True, "attempt": room["attempt"]}})
+
+
+@app.route("/api/practice/quest/leave", methods=["POST"])
+@auth_required
+def route_practice_quest_leave():
+    common, prac, qs, user, mod, _l, _s, err = _quest_target(need_stage=False)
+    if err:
+        return err
+    rid = qs.room_sid(mod.TOPIC["id"])
+    with prac.locked():
+        runs = prac.runs(user)
+        if rid in runs:
+            runs[rid]["open"] = False
+            prac.save_runs(user, runs)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/practice/quest/ticket", methods=["POST"])
+@auth_required
+def route_practice_quest_ticket():
+    """A quiz socket for the room (no shell): the gateway holds the lock and the heartbeat that _quiz_gate reads."""
+    common, prac, qs, user, mod, _l, _s, err = _quest_target(need_stage=False)
+    if err:
+        return err
+    rid = qs.room_sid(mod.TOPIC["id"])
+    room = prac.runs(user).get(rid) or {}
+    if not room.get("open"):
+        return jsonify({"error": "Enter the room first."}), 409
+    try:
+        ticket = common.make_ticket(user, common.PRACTICE_ID, extra={"s": rid, "a": int(room["attempt"]), "k": "quiz"})
+    except (OSError, ValueError) as exc:
+        print("[practice] quest ticket:", exc, flush=True)
+        return jsonify({"error": "The practice room is not ready (ticket key)."}), 503
+    return jsonify({"ticket": ticket, "url": (common.load_practice() or {}).get("gateway_url", ""), "ttl": common.TICKET_TTL})
+
+
+def _quest_room_gate(common, prac, qs, user, tid, now):
+    room = prac.runs(user).get(qs.room_sid(tid)) or {}
+    if not room.get("open"):
+        return {"why": "room", "left": 0, "message": "Enter the room first."}
+    return _quiz_gate(common, user, qs.room_sid(tid), room, now)
+
+
+@app.route("/api/practice/quest/stage", methods=["POST"])
+@auth_required
+def route_practice_quest_stage():
+    """A stage's puzzle with the student's own values (remix: new values, once the stage is solved)."""
+    common, prac, qs, user, mod, level, stage, err = _quest_target()
+    if err:
+        return err
+    tid = mod.TOPIC["id"]
+    why = _quest_closed(common, qs, tid)
+    if why:
+        return jsonify({"error": why}), 409
+    i = qs.sid(tid, mod.LEVELS[level]["id"], stage)
+    now = time.time()
+    with prac.locked():
+        runs = prac.runs(user)
+        r = runs.get(i) or {}
+        if _practice_body().get("remix"):
+            if not r.get("best"):
+                return jsonify({"error": "Solve it first: new values come after a solve."}), 409
+            r = {"attempt": int(r.get("attempt", 1)) + 1, "best": int(r.get("best", 0)), "fails": r.get("fails", {})}
+        if not r.get("attempt"):
+            r.update(attempt=1, started=now)
+        runs[i] = r
+        prac.save_runs(user, runs)
+    st = qs.stage_for(mod, level, stage, user, int(r["attempt"]) - 1)
+    return jsonify({"id": i, "stage": qs.public(st), "run": _quest_run_view(qs, r, now)})
+
+
+@app.route("/api/practice/quest/hint", methods=["POST"])
+@auth_required
+def route_practice_quest_hint():
+    common, prac, qs, user, mod, level, stage, err = _quest_target()
+    if err:
+        return err
+    tid = mod.TOPIC["id"]
+    now = time.time()
+    gate = _quest_room_gate(common, prac, qs, user, tid, now)
+    if gate:
+        return jsonify({"error": gate["message"], "gate": gate}), 423
+    i = qs.sid(tid, mod.LEVELS[level]["id"], stage)
+    with prac.locked():
+        runs = prac.runs(user)
+        r = runs.get(i)
+        if not r:
+            return jsonify({"error": "Open the stage first."}), 409
+        r["hint"] = True
+        runs[i] = r
+        prac.save_runs(user, runs)
+    st = qs.stage_for(mod, level, stage, user, int(r["attempt"]) - 1)
+    return jsonify({"hint": st.get("hint") or {"text": ""}, "run": _quest_run_view(qs, r, now)})
+
+
+@app.route("/api/practice/quest/check", methods=["POST"])
+@auth_required
+def route_practice_quest_check():
+    common, prac, qs, user, mod, level, stage, err = _quest_target()
+    if err:
+        return err
+    tid = mod.TOPIC["id"]
+    why = _quest_closed(common, qs, tid)
+    if why:
+        return jsonify({"error": why}), 409
+    now = time.time()
+    gate = _quest_room_gate(common, prac, qs, user, tid, now)
+    if gate:
+        return jsonify({"error": gate["message"], "gate": gate}), 423
+    i = qs.sid(tid, mod.LEVELS[level]["id"], stage)
+    metas = prac.all_metas()
+    award = None
+    with prac.locked():
+        runs = prac.runs(user)
+        r = runs.get(i)
+        if not r:
+            return jsonify({"error": "Open the stage first."}), 409
+        left = float(r.get("wait_until", 0)) - now
+        if left > 0:
+            return jsonify({"error": "Think first: wait %d s." % math.ceil(left), "run": _quest_run_view(qs, r, now)}), 429
+        st = qs.stage_for(mod, level, stage, user, int(r["attempt"]) - 1)
+        try:
+            res = qs.verify(st, _practice_body().get("answer"))
+        except ValueError as e:
+            return jsonify({"error": "That answer cannot be read (%s)." % e}), 400
+        if res.get("kind") == "invalid":
+            return jsonify({"result": res, "run": _quest_run_view(qs, r, now)})
+        r["checks"] = int(r.get("checks", 0)) + 1
+        if res["ok"]:
+            stars = qs.stars(st, r, res.get("tiles", 0))
+            r["best"] = max(int(r.get("best", 0)), stars)
+            r["solved"] = now
+            res["stars"] = stars
+            entries = prac.ledger()
+            before = prac.standings(entries, metas).get(user) or prac.empty_standing()
+            first = i not in before["cleared"]
+            e = qs.clear_entry(user, metas[i], r, qs.release_state(tid, now)["late"], now)
+            prac.append_ledger(e)
+            after = prac.standings(prac.ledger(), metas)[user]
+            ri0, ri1 = prac.rank_of(before), prac.rank_of(after)
+            gained = after["xp"] - before["xp"]
+            award = {"xp": gained, "total": after["xp"], "first": first, "rank": prac.RANKS[ri1][0], "rank_up": ri1 > ri0,
+                     "late": bool(e["late"])}
+        else:
+            r["wrong"] = int(r.get("wrong", 0)) + 1
+            r["wait_until"] = now + qs.wait_after(r["wrong"])
+            k = (res.get("kind") or "") + ": " + (res.get("msg") or "")
+            fails = r.get("fails") or {}
+            fails[k[:160]] = int(fails.get(k[:160], 0)) + 1
+            r["fails"] = fails
+        runs[i] = r
+        prac.save_runs(user, runs)
+    return jsonify({"result": res, "award": award, "run": _quest_run_view(qs, r, now)})
+
+
+@app.route("/api/admin/practice/quests")
+@admin_required
+def route_admin_practice_quests():
+    """The board's Quiz rooms tab: each room's release, every student's stars, and each puzzle's numbers."""
+    common, prac, qs = _quest_mods()
+    if not qs:
+        return jsonify({"quests": [], "errors": ["quests.py not loaded"]})
+    now = time.time()
+    out = []
+    for tid, mod in qs.catalog().items():
+        rid = qs.room_sid(tid)
+        stages = [(lv["id"], sg, qs.sid(tid, lv["id"], sg)) for lv in mod.LEVELS for sg in (1, 2)]
+        stats = {i: {"started": 0, "solved": 0, "wrong": 0, "hints": 0, "fails": {}} for _l, _s, i in stages}
+        students = []
+        for sid_student, info in sorted(STUDENTS.items()):
+            user = info["user"]
+            runs = prac.runs(user)
+            row = {"id": sid_student, "name": info["name"], "stars": {}, "connected": False, "locked": False, "current": ""}
+            for _l, _s, i in stages:
+                r = runs.get(i)
+                if not r:
+                    continue
+                s = stats[i]
+                s["started"] += 1
+                s["solved"] += 1 if r.get("best") else 0
+                s["wrong"] += int(r.get("wrong", 0))
+                s["hints"] += 1 if r.get("hint") else 0
+                for k, n in (r.get("fails") or {}).items():
+                    s["fails"][k] = s["fails"].get(k, 0) + n
+                row["stars"][i] = int(r.get("best", 0))
+                if not r.get("best"):
+                    row["current"] = i
+            status = common.read_json(common.room_dir(user, "practice") / "status.json", {}) or {}
+            if status.get("scenario") == rid:
+                row["connected"] = bool(status.get("connected")) and now - float(status.get("last_seen", 0)) < 20
+                row["locked"] = bool(common.read_lock(user, common.PRACTICE_ID, "practice").get("locked"))
+            if row["stars"] or row["connected"]:
+                students.append(row)
+        puzzles = []
+        for lid, sg, i in stages:
+            s = stats[i]
+            top = sorted(s["fails"].items(), key=lambda x: -x[1])[:1]
+            puzzles.append({"id": i, "level": lid, "stage": qs.STAGE_NAME[sg], "started": s["started"], "solved": s["solved"],
+                            "wrong_avg": round(s["wrong"] / s["started"], 1) if s["started"] else None, "hints": s["hints"],
+                            "top_fail": top[0][0] if top else "", "top_fail_n": top[0][1] if top else 0})
+        out.append({"id": tid, "title": mod.TOPIC["title"], "lecture": mod.TOPIC.get("lecture", ""), "page": mod.TOPIC["page"],
+                    "release": qs.release_state(tid, now), "levels": [{"id": lv["id"], "title": lv["title"]} for lv in mod.LEVELS],
+                    "puzzles": puzzles, "students": students})
+    return jsonify({"quests": out, "errors": qs.errors(), "now": now})
+
+
+@app.route("/api/admin/practice/quests/release", methods=["POST"])
+@admin_required
+def route_admin_practice_quests_release():
+    common, prac, qs = _quest_mods()
+    if not qs:
+        return jsonify({"error": "Lecture quests are not installed on this server."}), 503
+    body = _practice_body()
+    tid = str(body.get("topic", ""))
+    if tid not in qs.catalog():
+        return jsonify({"error": "Unknown quest."}), 404
+    closes = body.get("closes_at")
+    if closes is not None:
+        try:
+            closes = float(closes)
+        except (TypeError, ValueError):
+            return jsonify({"error": "closes_at is a time in seconds."}), 400
+    with prac.locked():
+        rel = qs.releases()
+        r = rel.get(tid) or {}
+        if body.get("open"):
+            r.update(open=True, closes_at=closes, released_at=r.get("released_at") or time.time())
+        else:
+            r.update(open=False)
+        rel[tid] = r
+        qs.save_releases(rel)
+    return jsonify({"release": qs.release_state(tid)})
+
+
 @app.route("/api/practice/nick", methods=["POST"])
 @auth_required
 def route_practice_nick():

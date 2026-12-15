@@ -669,7 +669,7 @@ scene('What to remember', ()=>({s:0,n:0}), [
   const v=C4.map(([a,b,c],i)=>box('k'+i,70+i*290,100,270,250,{title:'<span style="font:800 40px var(--mono);color:var(--accent)">'+a+'</span>',sub:'<b style="font-size:24px;color:var(--ink)">'+b+'</b><br>'+c,tone:i===3?'lock':'plain'}));
   if(m.s===3) v.push(link('l1',90,400,340,110,'semaphore-patterns.html','Semaphore patterns ↗','count, order, protect, deadlock'),
                      link('l2',470,400,340,110,'producer-consumer.html','Producer / consumer ↗','the buffer, one semaphore at a time'),
-                     link('l3',850,400,340,110,'dining-philosophers.html','Dining philosophers ↗','deadlock and three fixes'));
+                     link('l3',850,400,340,110,'semaphore-quest.html','Semaphore Quest ↗','the puzzle game: earn your stars'));
   return v;
 });
 

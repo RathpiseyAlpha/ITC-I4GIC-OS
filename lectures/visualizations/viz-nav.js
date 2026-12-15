@@ -22,6 +22,7 @@
     ['mlfq.html', 'Multilevel Feedback Queue'],
     ['critical-section.html', 'Critical Section & Race Conditions'],
     ['semaphore-patterns.html', 'Semaphore Patterns'],
+    ['semaphore-quest.html', 'Semaphore Quest'],
     ['producer-consumer.html', 'Semaphores: Producer / Consumer'],
     ['pc-sandbox.html', 'Semaphore Sandbox'],
     ['dining-philosophers.html', 'Dining Philosophers'],

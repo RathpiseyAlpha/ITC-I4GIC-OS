@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script>try{var t=localStorage.getItem('os-theme')||'light';if(t==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
+<script src="viz-text.js"></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Semaphore Quest</title>
+<style>
+  :root{
+    --bg:#0f1722; --panel:#16212f; --ink:#e7eef7; --muted:#8aa0b6; --accent:#60a5fa; --border:#233042;
+    --ok:#22c55e; --bad:#ef4444; --pick:#f59e0b;
+    --s1:#0c141d; --s2:#0e1826; --s3:#13233f; --s4:#243446; --s5:#2e4459; --s6:#33485f;
+    --pa:#7db4ff; --pb:#c4a1ff; --pc:#5eead4; --lockc:#f6b93b; --star:#f6b93b;
+  }
+  html[data-theme=light]{ --pa:#1f5fd1; --pb:#7c3aed; --pc:#0e7490; --lockc:#b26a00; --star:#d99a00; }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:var(--sans);background:var(--bg);color:var(--ink)}
+  header{display:flex;align-items:center;gap:16px;padding:10px 20px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+  header a.back{font-size:13px;color:var(--accent);text-decoration:none;font-weight:600}
+  header h1{margin:0;font-size:clamp(18px,2.6vh,24px)}
+  header .sub{color:var(--muted);font-size:13px}
+  .xp{margin-left:auto;display:flex;align-items:center;gap:10px}
+  .xp .pill{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--border);border-radius:999px;padding:7px 14px;background:var(--panel);font:700 14px var(--sans)}
+  .xp .pill b{color:var(--star)} .xp .rank{color:var(--accent)}
+  .xp .bar{width:120px;height:8px;border-radius:4px;background:var(--s5);overflow:hidden} .xp .bar i{display:block;height:100%;background:var(--accent)}
+  button{background:var(--s4);color:var(--ink);border:1px solid var(--s6);border-radius:10px;padding:9px 14px;font:600 14px var(--sans);cursor:pointer;transition:.15s}
+  button:hover:not(:disabled){border-color:var(--accent)} button:disabled{opacity:.45;cursor:not-allowed}
+  button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent,#fff)}
+  #game{display:flex;flex-direction:column;min-height:calc(100vh - 60px);background:var(--bg)}
+  #game:fullscreen{overflow:auto}
+
+  /* level map */
+  .map{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px 0;padding:14px 20px}
+  @media (max-width:980px){ .map{grid-template-columns:repeat(4,minmax(0,1fr))} .node::before{display:none} }
+  .node{min-width:0;position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer;padding:4px 6px;border-radius:12px;background:none;border:0;color:var(--ink);font:inherit}
+  .node::before{content:"";position:absolute;top:22px;left:-50%;right:50%;height:3px;background:var(--s5);z-index:0}
+  .node:first-child::before{display:none}
+  .node.done::before,.node.open.prevdone::before{background:var(--accent)}
+  .node .dot{position:relative;z-index:1;width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:800 16px var(--sans);background:var(--s4);border:2px solid var(--s6);color:var(--muted)}
+  .node.open .dot{border-color:var(--accent);color:var(--accent);background:var(--panel)}
+  .node.done .dot{background:var(--accent);color:var(--on-accent,#fff);border-color:var(--accent)}
+  .node.cur .dot{box-shadow:0 0 0 5px color-mix(in srgb,var(--accent) 30%,transparent)}
+  .node.boss .dot{border-radius:12px}
+  .node .nm{font:700 13px var(--sans);text-align:center} .node .tg{font-size:11px;color:var(--muted);text-align:center}
+  .node .st{font-size:13px;color:var(--s6);letter-spacing:1px} .node .st b{color:var(--star);font-weight:400}
+  .node.locked{cursor:not-allowed;opacity:.55}
+
+  .main{display:flex;gap:18px;padding:0 20px 90px;flex-wrap:wrap;align-items:flex-start}
+  .board{flex:1 1 560px;min-width:0;background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:18px;box-shadow:var(--shadow)}
+  .side{flex:0 0 380px;max-width:100%;display:flex;flex-direction:column;gap:12px;position:sticky;top:10px}
+  @media (max-width:900px){ .side{position:static;flex:1 1 100%} }
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:16px;box-shadow:var(--shadow)}
+  .stages{display:flex;gap:6px}
+  .stages button{flex:1;padding:8px 6px;font-size:13px}
+  .stages button.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent,#fff)}
+  .stages button .ck{color:var(--ok)} .stages button.on .ck{color:inherit}
+  .lvtitle{font:500 22px/1.2 var(--serif);margin:12px 0 6px}
+  .story{font-size:15.5px;line-height:1.5} .story b{color:var(--accent)}
+  .story.more{color:var(--muted);font-size:14px;margin-top:6px}
+  .label{font:700 11px var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:0 0 8px}
+  .palette{display:flex;flex-wrap:wrap;gap:8px}
+  .acts{display:flex;gap:8px;flex-wrap:wrap}
+  .acts .primary{flex:1}
+  .result{border-radius:14px;padding:14px;font-size:15px;line-height:1.5}
+  .result.ok{background:color-mix(in srgb,var(--ok) 14%,var(--panel));border:1px solid var(--ok)}
+  .result.bad{background:color-mix(in srgb,var(--bad) 10%,var(--panel));border:1px solid var(--bad)}
+  .result.info{background:var(--s3);border:1px solid var(--accent)}
+  .result .big{font:800 18px var(--sans)} .result.ok .big{color:var(--ok)} .result.bad .big{color:var(--bad)}
+  .stars{font-size:26px;letter-spacing:3px;color:var(--s6)} .stars b{color:var(--star);font-weight:400;display:inline-block;animation:pop .5s ease backwards}
+  .stars b:nth-child(2){animation-delay:.15s} .stars b:nth-child(3){animation-delay:.3s}
+  @keyframes pop{from{transform:scale(.2);opacity:0}to{transform:scale(1);opacity:1}}
+  .gain{display:inline-block;font:800 15px var(--sans);color:var(--star);margin-left:8px;animation:rise 1.2s ease}
+  @keyframes rise{from{transform:translateY(8px);opacity:0}to{transform:none;opacity:1}}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .ochip{font:700 13px var(--mono);border-radius:8px;padding:4px 8px;border:1.5px solid var(--border);background:var(--s1)}
+
+  /* tiles (draggable) */
+  .tile{display:inline-flex;align-items:center;gap:4px;border-radius:9px;padding:6px 11px;font:700 15px var(--mono);border:2px solid var(--sc);color:var(--sc);background:color-mix(in srgb,var(--sc) 12%,var(--panel));cursor:grab;user-select:none;touch-action:none}
+  .tile.sig{background:var(--sc);color:var(--panel)}
+  .tile.locked{cursor:default;opacity:.8;border-style:dashed}
+  .tile.sel,.chip.sel,.qcard.sel{outline:3px solid var(--accent);outline-offset:2px}
+  .ghost{position:fixed;z-index:999;pointer-events:none;opacity:.92;transform:translate(-50%,-50%) scale(1.06);box-shadow:0 10px 24px rgba(0,0,0,.3)}
+
+  /* the board */
+  .sems{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}
+  .sem{display:flex;align-items:center;gap:8px;border:2px solid var(--sc);border-radius:12px;padding:5px 8px 5px 12px;background:var(--s1)}
+  .sem .n{font:700 15px var(--mono);color:var(--sc)} .sem .v{font:800 22px/1 var(--mono);min-width:22px;text-align:center}
+  .sem .v.unset{color:var(--bad)}
+  .sem button{padding:2px 9px;font-size:16px;border-radius:8px}
+  .lanes{display:grid;gap:16px}
+  .lane{border:2px solid var(--lc);border-radius:14px;background:var(--s1);overflow:hidden;min-width:0}
+  .lane h4{margin:0;padding:8px 12px;background:var(--lc);color:#fff;font:700 14px var(--sans);display:flex;justify-content:space-between;gap:8px;align-items:center}
+  html:not([data-theme=light]) .lane h4{color:#06121f}
+  .lane h4 small{font-weight:500;opacity:.9}
+  .rows{padding:6px 8px 8px;display:flex;flex-direction:column}
+  .gap{min-height:12px;border-radius:9px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:0 4px;transition:min-height .12s, background .12s;border:2px dashed transparent}
+  .gap.has{padding:4px}
+  .editing .gap{border-color:var(--s5);min-height:16px;margin:2px 0}
+  .dragging .gap.ok{min-height:40px;border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent)}
+  .gap.over,.gap.ok.over{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 22%,transparent);min-height:44px}
+  .gap.hint{border-color:var(--star)!important;animation:pulse 1.2s ease 3}
+  @keyframes pulse{50%{background:color-mix(in srgb,var(--star) 25%,transparent)}}
+  .ln{display:flex;align-items:center;gap:8px;font:500 15px/1.5 var(--mono);padding:5px 8px;border-radius:8px;position:relative}
+  .ln.sem{font-weight:700} .ln .k{color:var(--sc)}
+  .ln.mv{cursor:grab;background:var(--s4);touch-action:none} .ln.mv::before{content:"⋮⋮";color:var(--muted);font-size:12px}
+  .ln.cur,.tile.cur{box-shadow:0 0 0 2px var(--rc,var(--accent)) inset;background:color-mix(in srgb,var(--rc,var(--accent)) 16%,transparent)}
+  .tile.cur{color:var(--ink)} .tile .badge{position:static;transform:none;margin-left:4px}
+  .ln.slp{box-shadow:0 0 0 2px var(--bad) inset;background:color-mix(in srgb,var(--bad) 14%,transparent)}
+  .ln.just{animation:just .7s ease}
+  @keyframes just{0%{background:color-mix(in srgb,var(--star) 45%,transparent)}100%{background:transparent}}
+  .badge{position:absolute;right:6px;top:50%;transform:translateY(-50%);display:flex;gap:3px}
+  .badge span{font:800 11px var(--sans);border-radius:6px;padding:2px 6px;background:var(--accent);color:var(--on-accent,#fff)}
+  .badge span.z{background:var(--bad);color:#fff}
+  .status{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-top:16px;padding-top:14px;border-top:1px dashed var(--border)}
+  .tape{display:flex;gap:6px} .tape span{width:38px;height:44px;border-radius:8px;border:2px solid var(--s6);display:flex;align-items:center;justify-content:center;font:800 22px var(--mono);color:var(--s6)}
+  .tape span.on{border-color:var(--ok);color:var(--ink);background:color-mix(in srgb,var(--ok) 14%,transparent)}
+  .tape span.bad{border-color:var(--bad);color:var(--bad)}
+  .bufs{display:flex;gap:6px} .bufs span{width:46px;height:46px;border-radius:8px;border:2px solid var(--s6);display:flex;align-items:center;justify-content:center;font:700 15px var(--mono)}
+  .bufs span.on{border-color:var(--pa);background:color-mix(in srgb,var(--pa) 15%,transparent)}
+  .cnt{font:800 30px var(--mono)} .muted{color:var(--muted);font-size:13px}
+  .goalp{display:inline-flex;gap:6px;align-items:center;border:2px solid var(--accent);border-radius:999px;padding:4px 12px;font:700 14px var(--sans)}
+  .caption{margin-top:14px;padding:12px 14px;border-radius:12px;background:var(--s3);font-size:15px;line-height:1.45;min-height:48px}
+  .caption.bad{background:color-mix(in srgb,var(--bad) 13%,var(--panel));color:var(--bad);font-weight:700}
+  .rctl{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center}
+
+  /* predict and classify */
+  .orders{display:flex;flex-direction:column;gap:12px}
+  .order{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px;border:1px solid var(--border);border-radius:12px;background:var(--s1)}
+  .order .st{font:700 14px var(--mono);border-radius:7px;padding:5px 9px;color:#fff}
+  html:not([data-theme=light]) .order .st{color:#06121f}
+  .slot{min-width:84px;min-height:44px;border:2px dashed var(--s6);border-radius:10px;display:flex;align-items:center;justify-content:center;font:800 20px var(--mono);color:var(--muted)}
+  .dragging .slot.ok{border-color:var(--accent)} .slot.over{background:color-mix(in srgb,var(--accent) 20%,transparent);border-color:var(--accent)}
+  .slot.right{border-style:solid;border-color:var(--ok)} .slot.wrong{border-style:solid;border-color:var(--bad)}
+  .chip{font:800 20px var(--mono);border-radius:10px;padding:8px 14px;border:2px solid var(--lockc);background:color-mix(in srgb,var(--lockc) 15%,var(--panel));cursor:grab;touch-action:none;user-select:none}
+  .tray{display:flex;flex-wrap:wrap;gap:10px;padding:12px;border-radius:12px;border:1px dashed var(--s6);margin-top:14px;min-height:64px;align-items:flex-start}
+  .bins{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
+  .bin{min-height:150px;border:2px dashed var(--s6);border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:8px}
+  .bin h5{margin:0;font:800 14px var(--sans);text-align:center} .bin.yes h5{color:var(--bad)} .bin.no h5{color:var(--ok)}
+  .dragging .bin.ok{border-color:var(--accent)} .bin.over{background:color-mix(in srgb,var(--accent) 14%,transparent)}
+  .qcard{border:1px solid var(--border);border-radius:12px;background:var(--panel);padding:8px 10px;cursor:grab;touch-action:none;user-select:none;min-width:0}
+  .qcard h6{margin:0 0 6px;font:800 13px var(--sans)}
+  .qcard .cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .qcard pre{margin:0;font:500 12px/1.45 var(--mono);white-space:pre}
+  .qcard .iv{font:600 12px var(--mono);color:var(--muted);margin-bottom:4px}
+  @media (max-width:640px){ .lanes{grid-template-columns:1fr!important} .ln{font-size:14px} .xp .bar{display:none} .bins{grid-template-columns:1fr} .main{padding:0 10px 100px} .map{padding:10px} }
+  .choose{max-width:640px;margin:10px auto;display:flex;flex-direction:column;gap:12px}
+  .choose h3{font:500 24px var(--serif);margin:0 0 4px}
+  .opt{display:flex;flex-direction:column;gap:4px;text-align:left;padding:16px 18px;border-radius:14px;border:1px solid var(--s6);background:var(--s1);color:var(--ink);text-decoration:none;font:inherit;cursor:pointer}
+  .opt b{font-size:17px} .opt span{color:var(--muted);font-size:14px;line-height:1.45}
+  .opt.primary{background:color-mix(in srgb,var(--accent) 12%,var(--panel));border:2px solid var(--accent)} .opt:hover{border-color:var(--accent)}
+  .rules{margin:0;padding-left:20px;line-height:1.6;font-size:15px}
+  .roomNote{margin:8px 20px 0;padding:10px 14px;border-radius:12px;background:var(--s3);font-size:14px} .roomNote.bad{background:color-mix(in srgb,var(--bad) 14%,var(--panel));color:var(--bad);font-weight:700}
+  #lockDlg{position:fixed;inset:0;z-index:300;display:none;align-items:center;justify-content:center;background:rgba(5,12,24,.72)}
+  #lockDlg .lkbox{background:var(--panel);border:2px solid var(--bad);border-radius:18px;padding:24px 28px;max-width:440px;text-align:center;display:flex;flex-direction:column;gap:10px}
+  #lockDlg h3{margin:0;color:var(--bad);font:700 22px var(--sans)} .lkcount{font:800 40px var(--mono)} .lkerr{color:var(--bad);font-weight:700;min-height:1em}
+  html.room .vizNav{display:none!important}
+  .themeBtn{position:fixed;right:16px;bottom:16px;z-index:120;background:var(--s4);color:var(--ink);border:1px solid var(--s6);border-radius:999px;padding:9px 15px;font:600 13px/1 var(--sans);cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+</style>
+<link rel="stylesheet" href="os-theme.css">
+</head>
+<body>
+<div id="game">
+<header>
+  <a class="back" href="index.html">&larr; All visualizations</a>
+  <div><h1>Semaphore Quest</h1><div class="sub" id="subLine">Topic 7 · watch an example, try a twin, then solve it alone. Here you play anonymously; the class room gives XP.</div></div>
+  <div class="xp"><span class="pill" id="xpPill"></span><button id="bRoom" class="primary"></button></div>
+</header>
+<div class="roomNote" id="roomNote" style="display:none"></div>
+<div class="map" id="map"></div>
+<div class="main">
+  <div class="board" id="board"></div>
+  <div class="side">
+    <div class="card">
+      <div class="stages" id="stages"></div>
+      <div class="lvtitle" id="lvTitle"></div>
+      <div class="story" id="story"></div>
+      <div class="story more" id="storyMore"></div>
+    </div>
+    <div class="card" id="toolCard"></div>
+    <div id="resultBox"></div>
+  </div>
+</div>
+</div>
+<div id="lockDlg" role="alertdialog" aria-modal="true" aria-labelledby="lkTitle"><div class="lkbox"><h3 id="lkTitle">The room is locked</h3><p id="lkWhy"></p><div class="lkcount" id="lkCount"></div><p class="muted">Wait for the countdown, then go back to full screen. The wait doubles each time today.</p><div class="lkerr" id="lkErr"></div><button class="primary" id="lkBack" disabled>⛶ Back to the room</button></div></div>
+
+<script src="../../app/js/env.js"></script>
+<script src="../../app/js/config.js"></script>
+<script src="quest-engine.js"></script>
+<script src="quest-levels.js"></script>
+<script>
+const E=QuestEngine, QL=QuestLevels, $=id=>document.getElementById(id);
+const SEMCOL=['var(--pc)','var(--lockc)','var(--pb)','var(--pa)'];
+const LANECOL=['var(--pa)','var(--pb)','var(--pc)'];
+const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+
+/* ---------------- two ways to play ----------------
+   Public (no ?room): every level's Watch stage, and the Try and Solve stages anonymously: nothing is saved, no XP.
+   Class room (?room=semaphores): signed in through the portal, in fullscreen with a socket to the practice room's
+   gateway (its lock and wait), and the puzzles, checks, hints and XP come from the course server. */
+const QS=new URLSearchParams(location.search), ROOM=QS.get('room')||'';
+let API=((typeof CONFIG!=='undefined'&&CONFIG.server&&CONFIG.server.url)||'').replace(/\/+$/,'');
+if(QS.get('api')) API=QS.get('api').replace(/\/+$/,'');
+const GW=QS.get('gw')||'';
+let token=sessionStorage.getItem('authToken')||'';
+const SELF='lectures/visualizations/semaphore-quest.html?room='+encodeURIComponent(ROOM);
+function toPortal(){ location.replace('../../index.html?next='+encodeURIComponent(SELF)); }
+function api(path,body){
+  const h={'Content-Type':'application/json'}; if(token) h.Authorization='Bearer '+token;
+  return fetch(API+path,{method:body?'POST':'GET',headers:h,mode:'cors',body:body?JSON.stringify(body):undefined})
+    .then(r=>r.json().catch(()=>({})).then(d=>{ if(r.status===401){ sessionStorage.removeItem('authToken'); toPortal(); } if(!r.ok){ const e=new Error(d.error||('HTTP '+r.status)); e.status=r.status; e.data=d; throw e; } return d; }));
+}
+
+/* ---------------- progress ---------------- */
+const anonSeed=1+Math.floor(Math.random()*1e6), anon={}, anonRemix={};   // this visit only: nothing is stored
+let anonOK=false;                                                       // the player chose "play anonymously"
+let srv={home:null, entered:false, ws:null, wsOpen:false, locked:'', lockEnd:0, lockT:null, ping:null, retry:0, run:null, q:[]};
+function lvState(li){
+  if(ROOM&&srv.home){ const L=srv.home.levels[li], s=L?L.stages:{}; return {s0:!!anon[li+'.0'], s1:(s['1']||{}).best||0, s2:(s['2']||{}).best||0, c1:!!(s['1']||{}).cleared, c2:!!(s['2']||{}).cleared}; }
+  return {s0:!!anon[li+'.0'], s1:anon[li+'.1']||0, s2:anon[li+'.2']||0};
+}
+
+/* ---------------- play state ---------------- */
+let cur={li:0,si:0}, stages=[], ed=null, mode='edit', rp=null, sel=null, res=null, hint=false, wrong=0, coolUntil=0, coolT=null, gainNote='', gate='';
+let pred={}, cls={};
+const ST=()=>stages[cur.si];
+function semColor(stage,s){ const i=(stage.sems||[]).findIndex(x=>x.n===s); return SEMCOL[(i<0?0:i)%SEMCOL.length]; }
+
+function openLevel(li,si){
+  cur={li,si:si==null?firstStage(li):si};
+  stages=QL.make(li, anonSeed+(anonRemix[li]||0)*1000);
+  openStage(cur.si);
+}
+function firstStage(li){ const s=lvState(li); return s.s2?2:s.s1?2:s.s0?1:0; }
+function resetPlay(){ mode='edit'; rp&&clearInterval(rp.timer); rp=null; sel=null; res=null; hint=false; wrong=0; gainNote=''; pred={}; cls={}; coolUntil=0; }
+function openStage(si){
+  cur.si=si; resetPlay(); gate='';
+  const st=ST();
+  if(st.kind==='watch'){ ed=QL.solutionEdit(E,st); startWatch(); render(); return; }
+  if(!ROOM){ if(!anonOK){ gate='choose'; render(); return; } if(st.kind==='program') ed=E.emptyEdit(st.stage); render(); return; }
+  if(!srv.home||srv.home.closed_why){ gate='closed'; render(); return; }
+  if(!srv.entered){ gate='enter'; render(); return; }
+  gate='loading'; render(); loadStage(false);
+}
+function loadStage(remix){
+  const li=cur.li, si=cur.si;
+  api('/api/practice/quest/stage',{topic:ROOM, level:li, stage:si, remix:!!remix}).then(d=>{
+    if(cur.li!==li||cur.si!==si) return;
+    const local=QL.make(li, anonSeed)[si];                 // its texts (the story lines) are the same for every student
+    const st=Object.assign({}, local, d.stage); delete st.sol; st.hint=null;
+    stages[si]=st; resetPlay(); gate=''; srv.run=d.run;
+    hint=!!d.run.hint; wrong=d.run.wrong;
+    if(d.run.wait_s>0) startCool(d.run.wait_s);
+    if(st.kind==='program') ed=E.emptyEdit(st.stage);
+    if(remix) res={info:'New values: a new puzzle of the same kind. Replaying earns no XP; stars can still go up.'};
+    render();
+  }).catch(err=>{ gate='error'; res={info:esc(err.message)}; render(); });
+}
+
+/* ---------------- rendering ---------------- */
+function render(){ renderXP(); renderMap(); renderSide(); renderBoard(); }
+function renderXP(){
+  if(!ROOM){ $('xpPill').innerHTML='Anonymous practice · nothing is saved'; $('bRoom').textContent='▶ Play for XP in the class room'; return; }
+  const h=srv.home; if(!h){ $('xpPill').textContent='connecting…'; return; }
+  const p=h.profile;
+  $('xpPill').innerHTML='<span>'+esc(h.me.nick||h.me.id)+'</span> · <b>★</b> '+p.xp+' XP · <span class="rank">'+esc(p.rank)+'</span>'+(p.next?'<span class="bar" title="'+p.next.xp_left+' XP to '+esc(p.next.name)+'"><i style="width:'+Math.max(4,Math.min(100,100*(1-p.next.xp_left/Math.max(1,p.next.xp))))+'%"></i></span>':'');
+  $('bRoom').textContent=srv.entered?'✕ Leave the room':'⛶ Enter the room';
+}
+function renderMap(){
+  $('map').innerHTML=QL.LEVELS.map((L,i)=>{ const s=lvState(i), stars=s.s2||0, done=stars>0;
+    return '<button class="node open'+(done?' done':'')+(i===cur.li?' cur':'')+(i===QL.LEVELS.length-1?' boss':'')+(i>0&&lvState(i-1).s2>0?' prevdone':'')+'" data-li="'+i+'">'+
+      '<span class="dot">'+(i+1)+'</span><span class="nm">'+L.title+'</span><span class="tg">'+L.tag+'</span><span class="st">'+[1,2,3].map(k=>k<=stars?'<b>★</b>':'★').join('')+'</span></button>'; }).join('');
+  [...$('map').querySelectorAll('.node')].forEach(b=>b.onclick=()=>openLevel(+b.dataset.li));
+}
+function renderSide(){
+  const st=ST(), s=lvState(cur.li), names=['Watch','Try','Solve'];
+  $('stages').innerHTML=names.map((n,i)=>'<button class="'+(i===cur.si?'on':'')+'" data-si="'+i+'">'+(i+1)+'. '+n+' '+((i?s['s'+i]:s.s0)?'<span class="ck">✓</span>':'')+'</button>').join('');
+  [...$('stages').children].forEach(b=>b.onclick=()=>openStage(+b.dataset.si));
+  $('lvTitle').textContent=st.title; $('story').innerHTML=st.text||''; $('storyMore').innerHTML=st.more||'';
+  const tc=$('toolCard');
+  if(st.kind==='watch'){
+    tc.innerHTML='<p class="label">The example</p><div class="acts"><button class="primary" id="bPlayEx">'+(rp&&rp.timer?'⏸ Pause':'▶ Play')+'</button><button id="bStepEx">Step ▸</button><button id="bRestartEx">↺</button></div>'+
+      '<div class="acts" style="margin-top:10px"><button class="primary" id="bReady">I’m ready: try it ▶</button></div>';
+    $('bPlayEx').onclick=()=>togglePlay(); $('bStepEx').onclick=()=>stepRp(1); $('bRestartEx').onclick=()=>{ startWatch(); render(); };
+    $('bReady').onclick=()=>{ anon[cur.li+'.0']=true; openStage(1); };
+  } else if(gate){ tc.innerHTML='<p class="muted" style="margin:0">'+(gate==='loading'?'Loading your puzzle…':gate==='choose'?'Choose how to play, on the left.':gate==='enter'?'Enter the room to play this stage for XP.':gate==='closed'?'This room is closed.':'')+'</p>'; }
+  else {
+    let h='';
+    if(st.kind==='program'&&(st.stage.palette||[]).length) h+='<p class="label">Tiles: drag into a gap, or tap a tile then a gap</p><div class="palette" id="palette" data-drop="palette">'+
+      st.stage.palette.map(s=>['wait','signal'].map(t=>'<span class="tile'+(t==='signal'?' sig':'')+(sel&&sel.from==='pal'&&sel.t===t&&sel.s===s?' sel':'')+'" style="--sc:'+semColor(st.stage,s)+'" data-drag="tile" data-from="pal" data-t="'+t+'" data-s="'+s+'">'+t+'('+s+')</span>').join('')).join('')+'</div><p class="muted" style="margin:8px 0 12px">Drag a placed tile back here (or tap it) to remove it.</p>';
+    if(st.kind==='program'&&st.stage.reorder) h+='<p class="label">Drag the ⋮⋮ wait lines up or down</p>';
+    const cd=coolLeft(), hasHint=st.kind!=='program'||st.has_hint||st.hint;
+    h+='<div class="acts"><button class="primary" id="bCheck" '+(cd||mode==='replay'?'disabled':'')+'>'+(cd?'Think… '+cd+' s':'✔ Check')+'</button><button id="bHint" '+(hint||!hasHint?'disabled':'')+' title="One hint per puzzle; it costs a star">💡 Hint</button><button id="bReset" title="Clear your answer">↺ Reset</button></div>';
+    h+='<p class="muted" style="margin:10px 0 0">'+(st.kind==='program'?'The checker tries <b>every</b> order the scheduler could pick. ':'')+(ROOM?'XP for your first solve; a wrong check starts a short wait.':'Anonymous: no XP, nothing is saved.')+'</p>';
+    tc.innerHTML=h;
+    $('bCheck').onclick=doCheck; $('bReset').onclick=()=>{ if(st.kind==='program') ed=E.emptyEdit(st.stage); pred={}; cls={}; res=null; sel=null; render(); }; $('bHint').onclick=useHint;
+  }
+  renderResult();
+}
+function renderResult(){
+  const box=$('resultBox'); if(!res){ box.innerHTML=''; return; }
+  if(res.ok){ const nx=nextTarget();
+    box.innerHTML='<div class="result ok"><div class="big">Solved!'+(gainNote?'<span class="gain">'+gainNote+'</span>':'')+'</div><div class="stars">'+[1,2,3].map(k=>k<=res.stars?'<b>★</b>':'★').join('')+'</div>'+
+      '<div class="muted">'+starWhy()+'</div>'+(res.note?'<div style="margin-top:6px">'+res.note+'</div>':'')+
+      '<div class="acts" style="margin-top:10px">'+(nx?'<button class="primary" id="bNext">'+nx.label+' ▶</button>':'')+(cur.si===2||ROOM?'<button id="bRemix">↻ New values</button>':'')+'</div></div>';
+    if(nx) $('bNext').onclick=()=>nx.go();
+    if($('bRemix')) $('bRemix').onclick=()=>{ if(ROOM){ gate='loading'; render(); loadStage(true); } else { anonRemix[cur.li]=(anonRemix[cur.li]||0)+1; openLevel(cur.li,cur.si); } };
+  } else if(res.info){ box.innerHTML='<div class="result info">'+res.info+'</div>'; }
+  else { box.innerHTML='<div class="result bad"><div class="big">Not yet</div><div>'+esc(res.msg)+'</div>'+(res.order?'<div class="muted" style="margin-top:6px">This correct order should still be possible:</div><div class="chips">'+res.order.split(' ').map(x=>'<span class="ochip">'+esc(x.split(':')[1])+'</span>').join('')+'</div>':'')+
+      (res.trace&&res.trace.length?'<div class="acts" style="margin-top:10px"><button class="primary" id="bReplay">▶ Show the order that breaks it</button></div>':'')+'</div>';
+    if($('bReplay')) $('bReplay').onclick=()=>{ startReplay(res); render(); }; }
+}
+function starWhy(){ const st=ST(); return res.stars===3?'Three stars: no hint'+(st.kind==='program'&&st.min?', fewest tiles':'')+', at most one wrong check.':res.stars===2?'For the third star: '+(st.kind==='program'&&st.min&&res.tiles>st.min?'use only '+st.min+' tiles':'at most one wrong check')+'.':'For more stars: no hint, fewer wrong checks.'; }
+function nextTarget(){ if(cur.si<2) return {label:cur.si===0?'Try it':'Solve it alone', go:()=>openStage(cur.si+1)};
+  if(cur.li+1<QL.LEVELS.length) return {label:'Next level: '+QL.LEVELS[cur.li+1].title, go:()=>openLevel(cur.li+1,0)}; return null; }
+function gateBoard(){
+  if(gate==='choose') return '<div class="choose"><h3>How do you want to play?</h3>'+
+    '<button class="opt" id="bAnon"><b>Practice anonymously</b><span>Right here, as many times as you like. No XP, no name, nothing is saved.</span></button>'+
+    '<a class="opt primary" href="?room=semaphores"><b>Play for XP in the class room ▶</b><span>Sign in through the course portal. The room runs in full screen; your name, stars and XP go to the class board.</span></a></div>';
+  if(gate==='enter') return '<div class="choose"><h3>Enter the class room</h3><ul class="rules">'+
+    '<li>The room runs in <b>full screen</b>. Leaving it starts a <b>wait</b> (30 seconds, doubling each time today), shared with the practice room.</li>'+
+    '<li>Each Try is worth '+srv.home.rules.xp['1']+' XP and each Solve '+srv.home.rules.xp['2']+' XP, the first time. The hint keeps '+Math.round(100*srv.home.rules.hint_share)+'% and costs a star.</li>'+
+    '<li>A wrong check starts a short wait: '+srv.home.rules.waits.join(', ')+' seconds.</li>'+
+    (srv.home.release.closes_at?'<li>The room closes for full XP at <b>'+new Date(srv.home.release.closes_at*1000).toLocaleString()+'</b>; after that a solve earns half.</li>':'')+
+    '<li>Watch the examples first: they stay open without entering.</li></ul><button class="primary" id="bEnter">⛶ Enter the room</button></div>';
+  if(gate==='closed') return '<div class="choose"><h3>The room is closed</h3><p>'+esc(srv.home&&srv.home.closed_why||'')+'</p><p class="muted">You can still watch every example, or play anonymously on the public page.</p><a class="opt" href="semaphore-quest.html"><b>Play anonymously</b><span>No XP, nothing is saved.</span></a></div>';
+  if(gate==='loading') return '<p class="muted">Loading your puzzle…</p>';
+  return '<p class="muted">Something went wrong. Reload the page.</p>';
+}
+
+/* ---- the board ---- */
+function renderBoard(){
+  const st=ST(), b=$('board');
+  if(gate&&st.kind!=='watch'){ b.innerHTML=gateBoard(); return; }
+  if(st.kind==='predict'){ b.innerHTML=predictBoard(st); return; }
+  if(st.kind==='classify'&&mode!=='replay'){ b.innerHTML=classifyBoard(st);
+    b.querySelectorAll('[data-seedl]').forEach(x=>x.onclick=()=>{ const c=st.cards[+x.dataset.seedl], rr=E.check(c.stage,E.emptyEdit(c.stage)); rr.stage=c.stage; rr.ed=E.emptyEdit(c.stage); startReplay(rr); rp.caps[0]='Watch system '+(+x.dataset.seedl+1)+' deadlock.'; render(); }); return; }
+  const stage=mode==='replay'?rp.stage:st.stage, e=mode==='replay'?rp.ed:ed;
+  b.innerHTML=programBoard(stage,e)+(rp?replayCtl():'');
+  if($('bRpBack')){ $('bRpBack').onclick=()=>stepRp(-1); $('bRpNext').onclick=()=>stepRp(1); $('bRpPlay').onclick=()=>togglePlay(); if($('bRpClose')) $('bRpClose').onclick=()=>{ closeReplay(); render(); }; }
+  b.querySelectorAll('[data-sem-inc]').forEach(x=>x.onclick=()=>{ const s=x.dataset.semInc, d=+x.dataset.d; const v=(ed.init[s]==null?-1:ed.init[s])+d; ed.init[s]=v<0?null:Math.min(5,v); res=null; render(); });
+}
+function frameNow(){ return rp?rp.frames[rp.i]:null; }
+function programBoard(stage,e){
+  const editing=mode==='edit'&&ST().kind==='program', fr=frameNow();
+  let h='<div class="sems">';
+  for(const s of stage.sems||[]){ const fixed=s.init!=null||!editing, v=fr?fr.st.sem[s.n]:e.init[s.n];
+    h+='<div class="sem" style="--sc:'+semColor(stage,s.n)+'"><span class="n">'+s.n+'</span>'+(fixed?'':'<button data-sem-inc="'+s.n+'" data-d="-1" aria-label="less">−</button>')+
+       '<span class="v'+(v==null?' unset':'')+'">'+(v==null?'?':v)+'</span>'+(fixed?'':'<button data-sem-inc="'+s.n+'" data-d="1" aria-label="more">+</button>')+'</div>'; }
+  if(!(stage.sems||[]).length) h+='<span class="muted">no semaphores yet</span>';
+  if(stage.goal&&stage.goal.before) h+=stage.goal.before.map(([a,c])=>'<span class="goalp">'+a+' before '+c+'</span>').join('');
+  if(stage.goal&&stage.goal.exclusive) h+=stage.goal.exclusive.map(([x,y])=>'<span class="goalp">'+x.join('–')+' ◇ '+y.join('–')+'</span>').join('');
+  h+='</div>';
+  // which rows the processes are on (replay)
+  const marks={};
+  if(fr){ fr.prog.procs.forEach((pr,i)=>{ if(E.finished(fr.prog,fr.st,i)) return; const op=pr.ops[fr.st.pc[i]]; if(!op) return;
+    const k=pr.tpl+'|'+(op.o.kind==='line'?'l'+op.o.g:'t'+op.o.g+'.'+op.o.k); (marks[k]=marks[k]||[]).push({n:pr.name, z:!!E.blockedOn(fr.prog,fr.st,i)}); }); }
+  const just=fr&&fr.op?fr.prog.procs[fr.i].tpl+'|'+(fr.op.o.kind==='line'?'l'+fr.op.o.g:'t'+fr.op.o.g+'.'+fr.op.o.k):'';
+  const cols=stage.procs.length;
+  h+='<div class="lanes'+(editing?' editing':'')+'" style="grid-template-columns:repeat('+cols+',minmax(0,1fr))">';
+  stage.procs.forEach((tpl,p)=>{
+    const lc=LANECOL[p%3], order=e.order[p], wc=tpl.lines.filter(l=>l.t==='wait').length;
+    h+='<div class="lane" style="--lc:'+lc+'"><h4><span>'+tpl.name+(tpl.instances?' <small>× '+tpl.instances.length+': '+tpl.instances.join(', ')+'</small>':'')+'</span><small>'+(tpl.loop?'loops for ever':tpl.repeat?'runs '+tpl.repeat+' times':'')+'</small></h4><div class="rows">';
+    for(let g=0;g<=order.length;g++){
+      const tiles=e.tiles[p][g]||[], hintOn=hint&&ST().hint&&ST().hint.p===p&&ST().hint.g===g&&mode==='edit';
+      const showGap=editing&&!stage.reorder||tiles.length||(editing&&stage.reorder&&g<=wc);
+      if(showGap){ h+='<div class="gap'+(tiles.length?' has':'')+(hintOn?' hint':'')+'" data-drop="gap" data-p="'+p+'" data-g="'+g+'">';
+        tiles.forEach((tl,k)=>{ const mk=marks[p+'|t'+g+'.'+k], jk=just===p+'|t'+g+'.'+k;
+          h+='<span class="tile'+(tl.t==='signal'?' sig':'')+(tl.locked?' locked':'')+(mk?' cur':'')+(jk?' just':'')+(sel&&sel.from==='gap'&&sel.p===p&&sel.g===g&&sel.k===k?' sel':'')+'" style="--sc:'+semColor(stage,tl.s)+'" '+
+               (editing&&!tl.locked?'data-drag="tile" data-from="gap" data-p="'+p+'" data-g="'+g+'" data-k="'+k+'" data-t="'+tl.t+'" data-s="'+tl.s+'" data-drop="tile"':'')+'>'+tl.t+'('+tl.s+')'+(mk?'<span class="badge">'+mk.map(x=>'<span class="'+(x.z?'z':'')+'">'+x.n+(x.z?' zz':'')+'</span>').join('')+'</span>':'')+'</span>'; });
+        h+='</div>'; }
+      if(g<order.length){ const l=tpl.lines[order[g]], semL=l.t==='wait'||l.t==='signal', mk=marks[p+'|l'+g], mv=editing&&stage.reorder&&l.t==='wait';
+        const z=mk&&mk.some(x=>x.z);
+        h+='<div class="ln'+(semL?' sem':'')+(mk?(z&&mk.length===1?' slp':' cur'):'')+(just===p+'|l'+g?' just':'')+(mv?' mv':'')+'" style="--sc:'+(semL?semColor(stage,l.s):'var(--ink)')+';--rc:'+lc+'"'+(mv?' data-drag="line" data-p="'+p+'" data-g="'+g+'"':'')+'>'+
+             (semL?'<span class="k">'+esc(E.lineText(l))+'</span>':esc(E.lineText(l)))+(mk?'<span class="badge">'+mk.map(x=>'<span class="'+(x.z?'z':'')+'">'+x.n+(x.z?' zz':'')+'</span>').join('')+'</span>':'')+'</div>'; }
+    }
+    h+='</div></div>';
+  });
+  h+='</div>'+statusPanel(stage, fr?fr.st:null);
+  return h;
+}
+function statusPanel(stage,s){
+  const g=stage.goal||{}; let h='';
+  if(g.word!=null){ const out=s?s.out:''; h+='<div><div class="label">Printed</div><div class="tape">'+g.word.split('').map((c,i)=>'<span class="'+(i<out.length?(out[i]===c?'on':'bad'):'')+'">'+(i<out.length?out[i]:c)+'</span>').join('')+(out.length>g.word.length?'<span class="bad">'+out.slice(g.word.length)+'</span>':'')+'</div></div>'; }
+  if(g.counter!=null){ h+='<div><div class="label">counter</div><div class="cnt">'+(s?s.cnt:g.counter)+'</div></div>'+(s?'<div class="muted">t in A = '+s.reg[0]+' · t in B = '+s.reg[1]+'</div>':'')+(g.final&&g.final.eq!=null?'<span class="goalp">must end at '+g.final.eq+'</span>':''); }
+  if(g.slots){ const buf=s?s.buf:Array(g.slots).fill(''); h+='<div><div class="label">Page buffer</div><div class="bufs">'+buf.map(x=>'<span class="'+(x?'on':'')+'">'+(x||'')+'</span>').join('')+'</div></div>'+(s&&s.hold?'<div class="muted">printer holds '+s.hold+'</div>':''); }
+  return h?'<div class="status">'+h+'</div>':'';
+}
+function replayCtl(){
+  const fr=frameNow(), last=rp.i===rp.frames.length-1;
+  return '<div class="caption'+(last&&rp.fail?' bad':'')+'">'+(rp.caps[rp.i]||'')+'</div><div class="rctl"><button id="bRpBack" '+(rp.i?'':'disabled')+'>◀</button><button id="bRpPlay" class="primary">'+(rp.timer?'⏸ Pause':'▶ Play')+'</button><button id="bRpNext" '+(last?'disabled':'')+'>▶</button>'+
+    '<span class="muted">step '+rp.i+' of '+(rp.frames.length-1)+'</span>'+(rp.kind!=='watch'?'<button id="bRpClose" style="margin-left:auto">✕ Back to my answer</button>':'')+'</div>';
+}
+
+/* ---- replays: the example, and the order that breaks an answer ---- */
+function capFor(prog,step){ const nm='<b>'+prog.procs[step.i].name+'</b>';
+  if(step.sleep) return nm+' calls wait('+step.sleep+'): '+step.sleep+' is 0, so it <b>sleeps</b>.';
+  const op=step.op; if(!op) return '';
+  if(op.t==='wait') return nm+' wait('+op.s+'): takes one, '+op.s+' = '+step.st.sem[op.s]+'.';
+  if(op.t==='signal') return nm+' signal('+op.s+'): gives one back, '+op.s+' = '+step.st.sem[op.s]+'.';
+  if(op.t==='print') return nm+' prints "'+op.ch+'".';
+  if(op.t==='ld') return nm+' reads the counter: t = '+step.st.reg[step.i]+'.';
+  if(op.t==='add') return nm+' adds '+op.k+': t = '+step.st.reg[step.i]+'.';
+  if(op.t==='st') return nm+' writes t back: counter = '+step.st.cnt+'.';
+  if(op.t==='goto') return nm+' goes back to the top.';
+  return nm+' runs '+esc(E.lineText(op))+'.';
+}
+function startWatch(){
+  const st=ST(), r=E.play(st.stage, ed, st.schedule);
+  const frames=[{prog:r.prog, st:r.start}], caps=['Press ▶ Play, or Step, to watch the scheduler run this solved example.'];
+  r.steps.forEach(s=>{ frames.push({prog:r.prog, st:s.st, i:s.i, op:s.sleep?null:s.op}); caps.push(capFor(r.prog,s)); });
+  const lastSt=frames[frames.length-1].st, left=r.prog.procs.map((p,i)=>i).filter(i=>!E.finished(r.prog,lastSt,i)&&!r.prog.procs[i].loop);
+  if(left.length&&left.every(i=>E.blockedOn(r.prog,lastSt,i))) caps[caps.length-1]+=' Now every process is asleep, each waiting for the other: <b>deadlock</b>.';
+  else caps[caps.length-1]+=' '+(st.more||'');
+  rp={kind:'watch', stage:st.stage, ed, frames, caps, i:0, timer:null};
+}
+function startReplay(r){
+  const st=ST(), stage=r.stage||st.stage, e=r.ed||ed, start=E.initial(r.prog,e);
+  const frames=[{prog:r.prog, st:start}], caps=['The checker found an order that breaks this. Step through it.'];
+  r.trace.forEach(t=>{ frames.push({prog:r.prog, st:t.st, i:t.i, op:t.op}); caps.push(capFor(r.prog,t)); });
+  caps[caps.length-1]+=' <br>✗ '+r.msg+'.';
+  mode='replay'; rp={kind:'fail', stage, ed:e, frames, caps, i:0, timer:null, fail:true};
+}
+function closeReplay(){ if(rp) clearInterval(rp.timer); rp=null; mode='edit'; if(ST().kind==='watch') startWatch(); }
+function stepRp(d){ if(!rp) return; rp.i=Math.max(0,Math.min(rp.frames.length-1,rp.i+d)); if(rp.i===rp.frames.length-1&&rp.timer){ clearInterval(rp.timer); rp.timer=null; } render(); }
+function togglePlay(){ if(!rp) return; if(rp.timer){ clearInterval(rp.timer); rp.timer=null; render(); return; } if(rp.i>=rp.frames.length-1) rp.i=0; rp.timer=setInterval(()=>stepRp(1),1100); render(); }
+
+/* ---- predict (Race lab) ---- */
+function predictBoard(st){
+  const vals=st.orders.map(o=>E.raceValue(st.start,st.adds,o)), chips=[...new Set(vals.concat(st.extra))].sort((a,b)=>a-b);
+  const desc=x=>x[1]==='1'?x[0]+' reads and adds '+st.adds[x[0]]:x[0]+' writes';
+  let h='<div class="sems"><span class="goalp">counter starts at '+st.start+'</span><span class="goalp">A adds '+st.adds.A+'</span><span class="goalp">B adds '+st.adds.B+'</span></div><div class="orders">';
+  st.orders.forEach((o,k)=>{ const v=pred[k], mark=res&&!res.info?(v===vals[k]?' right':' wrong'):'';
+    h+='<div class="order"><span class="muted">Order '+(k+1)+'</span>'+o.map(x=>'<span class="st" title="'+desc(x)+'" style="background:'+(x[0]==='A'?'var(--pa)':'var(--pb)')+'">'+x+'</span>').join('<span class="muted">→</span>')+
+         '<span class="muted">counter =</span><div class="slot'+mark+'" data-drop="slot" data-k="'+k+'">'+(v==null?'?':v)+'</div></div>'; });
+  h+='</div><div class="muted" style="margin-top:10px">A1 = A reads the counter into t and adds · A2 = A writes t back. The same for B.</div>';
+  h+='<div class="tray" data-drop="tray">'+chips.map(v=>'<span class="chip'+(sel&&sel.from==='chip'&&sel.v===v?' sel':'')+'" data-drag="chip" data-v="'+v+'">'+v+'</span>').join('')+'</div>';
+  return h;
+}
+/* ---- classify (Deadlock detective) ---- */
+function classifyBoard(st){
+  const card=(c,i)=>{ const s=c.stage; return '<div class="qcard'+(sel&&sel.from==='card'&&sel.i===i?' sel':'')+'" data-drag="card" data-i="'+i+'"><h6>System '+(i+1)+'</h6><div class="iv">'+s.sems.map(x=>x.n+' = '+x.init).join(', ')+'</div><div class="cols">'+
+    s.procs.map(p=>'<pre>'+p.name+':\n'+p.lines.map(l=>esc(E.lineText(l))+';').join('\n')+'</pre>').join('')+'</div></div>'; };
+  const where=i=>cls[i]||'tray';
+  let h='<div class="bins"><div class="bin yes" data-drop="bin" data-b="yes"><h5>can deadlock</h5>'+st.cards.map((c,i)=>where(i)==='yes'?card(c,i):'').join('')+'</div>'+
+        '<div class="bin no" data-drop="bin" data-b="no"><h5>never deadlocks</h5>'+st.cards.map((c,i)=>where(i)==='no'?card(c,i):'').join('')+'</div></div>';
+  h+='<div class="tray" data-drop="tray" style="flex-direction:column;align-items:stretch">'+(st.cards.some((c,i)=>where(i)==='tray')?st.cards.map((c,i)=>where(i)==='tray'?card(c,i):'').join(''):'<span class="muted">All three cards are placed.</span>')+'</div>';
+  if(res&&res.ok) h+='<div class="rctl">'+st.cards.map((c,i)=>!E.check(c.stage,E.emptyEdit(c.stage)).ok?'<button data-seedl="'+i+'">▶ See how system '+(i+1)+' deadlocks</button>':'').join('')+'</div>';
+  return h;
+}
+
+/* ---------------- drag and drop (mouse, touch and pen), with tap-to-place ---------------- */
+let drag=null;
+document.addEventListener('pointerdown',e=>{
+  const el=e.target.closest('[data-drag]'); if(!el||mode!=='edit') return;
+  drag={el, x:e.clientX, y:e.clientY, moved:false, ghost:null, over:null, info:{...el.dataset}};
+});
+document.addEventListener('pointermove',e=>{
+  if(!drag) return;
+  if(!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<6) return;
+  if(!drag.moved){ drag.moved=true; drag.ghost=drag.el.cloneNode(true); drag.ghost.classList.add('ghost'); document.body.appendChild(drag.ghost); document.body.classList.add('dragging'); markTargets(drag.info); }
+  drag.ghost.style.left=e.clientX+'px'; drag.ghost.style.top=e.clientY+'px';
+  const t=targetAt(e.clientX,e.clientY,drag.info);
+  if(drag.over!==t){ drag.over&&drag.over.classList.remove('over'); drag.over=t; t&&t.classList.add('over'); }
+  e.preventDefault();
+},{passive:false});
+document.addEventListener('pointerup',e=>{
+  if(!drag) return; const d=drag; drag=null;
+  if(d.moved){ d.ghost.remove(); document.body.classList.remove('dragging'); clearTargets(); drop(d.info, targetAt(e.clientX,e.clientY,d.info)); return; }
+  // a tap: select, or place the selection
+  tap(d.info, d.el);
+});
+document.addEventListener('click',e=>{ if(mode!=='edit'||!sel) return; if(e.target.closest('[data-drag]')) return; const t=e.target.closest('[data-drop]'); if(t&&accepts(sel,t)){ drop(sel,t); } });
+function tap(info){
+  if(info.from==='gap'&&info.drag==='tile'){ if(sel&&sel.from==='pal'){ drop(sel, document.querySelector('[data-drop="tile"][data-p="'+info.p+'"][data-g="'+info.g+'"][data-k="'+info.k+'"]')); return; } removeTile(info); return; }
+  const same=sel&&sel.drag===info.drag&&sel.from===info.from&&sel.t===info.t&&sel.s===info.s&&sel.v===info.v&&sel.i===info.i&&sel.p===info.p&&sel.g===info.g;
+  sel=same?null:normal(info); renderSide(); renderBoard();
+}
+function normal(i){ return {drag:i.drag, from:i.from||i.drag, t:i.t, s:i.s, p:i.p!=null?+i.p:undefined, g:i.g!=null?+i.g:undefined, k:i.k!=null?+i.k:undefined, v:i.v!=null?+i.v:undefined, i:i.i!=null?+i.i:undefined}; }
+function accepts(info,t){
+  const kind=t.dataset.drop, d=info.drag;
+  if(d==='tile') return kind==='gap'||kind==='tile'||kind==='palette';
+  if(d==='line') return kind==='gap'&&+t.dataset.p===+info.p;
+  if(d==='chip') return kind==='slot'||kind==='tray';
+  if(d==='card') return kind==='bin'||kind==='tray';
+  return false;
+}
+function targetAt(x,y,info){ const el=document.elementFromPoint(x,y); const t=el&&el.closest('[data-drop]'); if(!t) return null;
+  if(t.dataset.drop==='tile'&&info.drag==='tile'&&info.from==='gap'&&t.dataset.p===info.p&&t.dataset.g===info.g&&t.dataset.k===info.k) return t.closest('.gap');
+  return accepts(info,t)?t:null; }
+function markTargets(info){ document.querySelectorAll('[data-drop]').forEach(t=>{ if(accepts(info,t)) t.classList.add('ok'); }); }
+function clearTargets(){ document.querySelectorAll('.ok,.over').forEach(t=>t.classList.remove('ok','over')); }
+function removeTile(info){ const g=ed.tiles[+info.p][+info.g]; g.splice(+info.k,1); sel=null; res=null; render(); }
+function drop(info,t){
+  info=normal(info); sel=null;
+  const st=ST();
+  if(!t){ if(info.drag==='tile'&&info.from==='gap'){ removeTile({p:info.p,g:info.g,k:info.k}); return; } if(info.drag==='chip'||info.drag==='card'){ render(); return; } render(); return; }
+  const kind=t.dataset.drop;
+  if(info.drag==='tile'){
+    let tile={t:info.t, s:info.s};
+    if(info.from==='gap') tile=ed.tiles[info.p][info.g].splice(info.k,1)[0];
+    if(kind==='palette'){ res=null; render(); return; }
+    const p=+t.dataset.p, g=+t.dataset.g, k=kind==='tile'?+t.dataset.k:null;
+    let arr=ed.tiles[p][g], at=k==null?arr.length:k;
+    if(info.from==='gap'&&info.p===p&&info.g===g&&k!=null&&info.k<k) at--;
+    arr.splice(at,0,tile);
+  } else if(info.drag==='line'){
+    const p=info.p, from=info.g, to=+t.dataset.g, o=ed.order[p], wc=st.stage.procs[p].lines.filter(l=>l.t==='wait').length;
+    if(to>wc) { render(); return; }
+    const [li]=o.splice(from,1); o.splice(to>from?to-1:to,0,li);
+  } else if(info.drag==='chip'){
+    if(kind==='slot') pred[+t.dataset.k]=info.v;
+  } else if(info.drag==='card'){
+    if(kind==='bin') cls[info.i]=t.dataset.b; else delete cls[info.i];
+  }
+  res=null; render();
+}
+
+/* ---------------- checking, stars and XP ---------------- */
+function coolLeft(){ return Math.max(0,Math.ceil((coolUntil-Date.now())/1000)); }
+function startCool(secs){ coolUntil=Date.now()+secs*1000; clearInterval(coolT);
+  coolT=setInterval(()=>{ const b=$('bCheck'); if(!coolLeft()) clearInterval(coolT); if(b){ const c=coolLeft(); b.disabled=!!c||mode==='replay'; b.textContent=c?'Think… '+c+' s':'✔ Check'; } },500); }
+function answerOf(st){
+  if(st.kind==='program') return {tiles:ed.tiles, init:ed.init, order:ed.order};
+  if(st.kind==='predict') return {values:st.orders.map((o,k)=>pred[k])};
+  return {bins:st.cards.map((c,i)=>cls[i])};
+}
+function missing(st){
+  if(st.kind==='predict'&&st.orders.some((o,k)=>pred[k]==null)) return 'Put a value on every order first.';
+  if(st.kind==='classify'&&st.cards.some((c,i)=>!cls[i])) return 'Put all three cards in a bin first.';
+  return '';
+}
+function localVerdict(st){
+  if(st.kind==='program'){ const r=E.check(st.stage,ed); r.stage=st.stage; r.ed=E.cloneEdit(ed); return r; }
+  if(st.kind==='predict'){ const vals=st.orders.map(o=>E.raceValue(st.start,st.adds,o)), bad=vals.filter((v,k)=>pred[k]!==v).length;
+    return bad?{ok:false,msg:bad+' of '+vals.length+' values are not right. Follow each order step by step: who read what, and who wrote last?'}:{ok:true}; }
+  const bad=st.cards.filter((c,i)=>(cls[i]==='yes')!==!E.check(c.stage,E.emptyEdit(c.stage)).ok).length;
+  return bad?{ok:false,msg:bad+' of 3 cards are in the wrong bin. For each one: can every process hold one semaphore and wait for the next? Count the starting values.'}:{ok:true};
+}
+function doCheck(){
+  if(coolLeft()) return;
+  const st=ST(), m=missing(st); if(m){ res={info:m}; render(); return; }
+  if(!ROOM){
+    const r=localVerdict(st);
+    if(r.kind==='invalid'){ res={info:'First '+r.msg+'.'}; render(); return; }
+    if(r.ok){ const stars=1+(hint?0:1)+((!hint&&wrong<=1&&(st.kind!=='program'||!st.min||r.tiles<=st.min))?1:0); res={ok:true,stars,tiles:r.tiles}; anon[cur.li+'.'+cur.si]=Math.max(anon[cur.li+'.'+cur.si]||0,stars); gainNote=''; }
+    else { wrong++; res=r; startCool(Math.min(30,6*Math.pow(2,Math.max(0,wrong-1)))); }
+    render(); return;
+  }
+  const b=$('bCheck'); if(b) b.disabled=true;
+  const snap=st.kind==='program'?E.cloneEdit(ed):null;
+  api('/api/practice/quest/check',{topic:ROOM, level:cur.li, stage:cur.si, answer:answerOf(st)}).then(d=>{
+    const r=d.result; srv.run=d.run; wrong=d.run.wrong;
+    if(r.kind==='invalid'){ res={info:'First '+esc(r.msg)+'.'}; render(); return; }
+    if(r.ok){ res={ok:true, stars:r.stars, tiles:r.tiles}; const a=d.award;
+      gainNote=a&&a.xp?'+'+a.xp+' XP'+(a.rank_up?' · rank up: '+a.rank:''):''; if(a&&a.late&&a.xp) res.note='The room closed for full XP, so this solve earned half.';
+      if(a&&!a.xp&&!a.first) res.note='You had solved this one before: no XP this time, but your best stars are kept.';
+      refreshHome(); }
+    else { res=Object.assign({},r); if(r.trace&&st.kind==='program'){ const pl=E.playIdx(st.stage,snap,r.trace); res.prog=pl.prog; res.ed=snap; res.stage=st.stage; res.trace=pl.steps; } }
+    if(d.run.wait_s>0) startCool(d.run.wait_s);
+    render();
+  }).catch(err=>{ if(err.status===429&&err.data&&err.data.run){ startCool(err.data.run.wait_s); }
+    else if(err.status===423){ res={info:esc(err.message)}; }
+    else res={info:'error: '+esc(err.message)}; render(); });
+}
+function useHint(){ const st=ST(); if(hint) return;
+  if(!ROOM){ hint=true;
+    if(st.kind==='predict') res={info:'💡 Hint: write the counter after each write. Whoever writes last decides the value; a read before the other’s write gets the old value.'};
+    else if(st.kind==='classify'){ const i=st.cards.findIndex(c=>!E.check(c.stage,E.emptyEdit(c.stage)).ok); res={info:'💡 Hint: system '+(i+1)+' can deadlock. Now decide the other two.'}; }
+    else res={info:'💡 Hint: '+st.hint.text};
+    render(); return; }
+  api('/api/practice/quest/hint',{topic:ROOM, level:cur.li, stage:cur.si}).then(d=>{ hint=true; srv.run=d.run; st.hint=d.hint; res={info:'💡 Hint: '+esc(d.hint.text)}; render(); })
+    .catch(err=>{ res={info:esc(err.message)}; render(); });
+}
+
+/* ---------------- the class room: sign-in, fullscreen, the gateway socket and its lock ---------------- */
+const LOCK_WHY={fs_exit:'You left full screen.', restart:'The room was opened again (the page was reloaded or opened somewhere else).', panel:'A side panel was opened beside the page.', leave:'You left the page.', fs_refused:'This browser did not go full screen. Use Chrome or Edge and allow full screen.'};
+function refreshHome(){ return api('/api/practice/quest?topic='+encodeURIComponent(ROOM)).then(h=>{ srv.home=h; renderXP(); if(stages.length){ renderMap(); renderSide(); } return h; }); }
+function goFull(){ const el=document.documentElement; if(el.requestFullscreen) el.requestFullscreen().catch(()=>sendEv({k:'fs_exit',why:'refused'})); }
+function enterRoom(){
+  goFull();   // inside the click, while the browser allows it
+  api('/api/practice/quest/enter',{topic:ROOM}).then(()=>{ srv.entered=true; srv.q=[{t:'e',k:'start',cts:Date.now()}]; connect(); openStage(cur.si); })
+    .catch(err=>{ if(document.fullscreenElement) document.exitFullscreen().catch(()=>{}); res={info:esc(err.message)}; render(); });
+}
+function leaveRoom(){
+  const w=srv.ws; srv.ws=null; srv.wsOpen=false; clearInterval(srv.ping);
+  if(w){ w.onclose=w.onmessage=null; try{ w.send(JSON.stringify({t:'e',k:'stop',cts:Date.now()})); w.close(); }catch(e){} }
+  srv.entered=false; hideLock();
+  api('/api/practice/quest/leave',{topic:ROOM}).catch(()=>{});
+  if(document.fullscreenElement) document.exitFullscreen().catch(()=>{});
+  openStage(cur.si);
+}
+function sendEv(ev){ ev.t='e'; ev.cts=Date.now(); if(srv.wsOpen){ try{ srv.ws.send(JSON.stringify(ev)); }catch(e){} } else if(srv.q.length<100) srv.q.push(ev); }
+function connect(){
+  if(!srv.entered||srv.wsOpen||srv.connecting) return;
+  srv.connecting=true; note('connecting to the room…');
+  api('/api/practice/quest/ticket',{topic:ROOM}).then(t=>{
+    const w=srv.ws=new WebSocket(GW||t.url);
+    w.onopen=()=>w.send(JSON.stringify({t:'auth', ticket:t.ticket, cols:80, rows:24}));
+    w.onmessage=m=>{ if(srv.ws!==w||typeof m.data!=='string') return; let msg; try{ msg=JSON.parse(m.data); }catch(e){ return; }
+      if(msg.t==='hello'){ srv.wsOpen=true; srv.connecting=false; srv.retry=0; note('');
+        while(srv.q.length) w.send(JSON.stringify(srv.q.shift()));
+        clearInterval(srv.ping); srv.ping=setInterval(()=>{ if(srv.wsOpen) try{ w.send(JSON.stringify({t:'ping'})); }catch(e){} },5000);
+        if(!document.fullscreenElement) sendEv({k:'fs_exit',why:document.documentElement.requestFullscreen?'':'refused'}); }
+      else if(msg.t==='lock') showLock(msg);
+      else if(msg.t==='unlocked') hideLock();
+      else if(msg.t==='bye'){ srv.entered=false; srv.wsOpen=false; note(msg.why==='replaced'?'The room was opened in another tab or by a practice shell: only one page is connected at a time.':msg.why==='exam'?'An exam has started: practice is closed.':'The room closed this page: reload.',true); }
+    };
+    w.onclose=()=>{ if(srv.ws!==w) return; srv.wsOpen=false; srv.connecting=false; if(srv.entered){ srv.retry=Math.min(srv.retry+1,5); note('offline: reconnecting. Your answer stays here; do not reload.',true); setTimeout(connect,[0,1000,2000,4000,8000,10000][srv.retry]); } };
+  }).catch(err=>{ srv.connecting=false; note('error: '+err.message,true); });
+}
+function note(text,bad){ const n=$('roomNote'); n.textContent=text||''; n.className='roomNote'+(bad?' bad':''); n.style.display=text?'block':'none'; }
+function showLock(msg){ srv.locked=msg.why||'fs_exit'; $('lkWhy').textContent=LOCK_WHY[srv.locked]||LOCK_WHY.fs_exit; srv.lockEnd=Date.now()+Math.max(0,msg.left||0)*1000;
+  $('lkErr').textContent=msg.bad==='early'?'The wait is not over yet.':''; $('lockDlg').style.display='flex'; $('game').setAttribute('inert','');
+  clearInterval(srv.lockT); const tick=()=>{ const left=Math.max(0,Math.ceil((srv.lockEnd-Date.now())/1000)); $('lkCount').textContent=left>0?Math.floor(left/60)+':'+('0'+left%60).slice(-2):'You can go back now.'; $('lkBack').disabled=left>0||!srv.wsOpen; if(!left) clearInterval(srv.lockT); };
+  tick(); srv.lockT=setInterval(tick,250); }
+function hideLock(){ srv.locked=''; clearInterval(srv.lockT); $('lockDlg').style.display='none'; $('game').removeAttribute('inert'); }
+$('lkBack').onclick=()=>{ goFull(); if(srv.wsOpen) try{ srv.ws.send(JSON.stringify({t:'unlock'})); }catch(e){} };
+document.addEventListener('fullscreenchange',()=>{ if(ROOM&&srv.entered&&!document.fullscreenElement) sendEv({k:'fs_exit'}); });
+
+/* ---------------- start ---------------- */
+$('bRoom').onclick=()=>{ if(!ROOM){ location.href='?room=semaphores'; return; } if(srv.entered) leaveRoom(); else if(srv.home&&!srv.home.closed_why){ openStage(cur.si>0?cur.si:1); enterRoom(); } else openStage(1); };
+document.addEventListener('click',e=>{ if(e.target.id==='bAnon'){ anonOK=true; openStage(cur.si); } else if(e.target.closest('#bEnter')) enterRoom(); });
+(function(){ const r=document.documentElement, b=document.createElement('button'); b.className='themeBtn'; document.body.appendChild(b);
+  const lab=()=>b.textContent=r.getAttribute('data-theme')==='light'?'☾ Dark':'☀ Light'; lab();
+  b.onclick=()=>{ const t=r.getAttribute('data-theme')==='light'?'dark':'light'; if(t==='light') r.setAttribute('data-theme','light'); else r.removeAttribute('data-theme'); try{localStorage.setItem('os-theme',t);}catch(e){} lab(); }; })();
+window.addEventListener('textmodechange',()=>renderSide());
+document.addEventListener('keydown',e=>{ if(!rp) return; if(e.key==='ArrowRight'){ stepRp(1); } else if(e.key==='ArrowLeft'){ stepRp(-1); } else if(e.key===' '){ e.preventDefault(); togglePlay(); } });
+if(ROOM){
+  document.documentElement.classList.add('room');
+  const back=document.querySelector('header a.back'); back.href='../../practice.html'; back.innerHTML='&larr; Practice room';
+  $('subLine').innerHTML='Topic 7 · the <b>class room</b>: your name, stars and XP go to the class board. Watch each example, then play in full screen.';
+  if(!token) toPortal();
+  else refreshHome().then(h=>{ openLevel(0,0); if(h.room.open&&!h.closed_why) note('You left the room last time: press “Enter the room” to go on.'); })
+    .catch(err=>{ $('board').innerHTML='<p class="muted">'+esc(err.message)+'</p>'; });
+} else openLevel(0,0);
+</script>
+<script src="viz-nav.js"></script>
+</body>
+</html>

@@ -403,10 +403,11 @@
         }
     };
 
-    // The exam room, the practice room and the two boards send a student without a login here with
+    // The exam room, the practice room, the two boards and a lecture quest room send a student without a login here with
     // ?next=<page>; after a real login the portal sends them back. Only these pages are accepted.
     function loginReturnPage() {
         var next = new URLSearchParams(location.search).get('next') || '';
+        if (/^lectures\/visualizations\/[a-z-]+-quest\.html\?room=[a-z0-9-]+$/.test(next)) return next;   // a lecture quest room
         return /^(exam|practice|exam-board|practice-board)\.html(\?[^#]*)?$/.test(next) ? next : '';
     }
 

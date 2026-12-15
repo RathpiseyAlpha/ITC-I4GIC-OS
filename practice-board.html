@@ -34,6 +34,7 @@
         <button class="tab" role="tab" id="tab-stud" aria-controls="stud-view" aria-selected="false" data-tab="stud">Students</button>
         <button class="tab" role="tab" id="tab-set" aria-controls="set-view" aria-selected="false" data-tab="set">Settings</button>
         <button class="tab" role="tab" id="tab-bonus" aria-controls="bonus-view" aria-selected="false" data-tab="bonus">Bonus</button>
+        <button class="tab" role="tab" id="tab-quest" aria-controls="quest-view" aria-selected="false" data-tab="quest">Quiz rooms</button>
       </div>
       </div>
 
@@ -133,6 +134,11 @@
           <p class="hint">Until it is published, students see nothing about the bonus. The CSV on the Students tab always carries it.</p>
         </section>
       </div>
+
+      <div id="quest-view" class="hidden" role="tabpanel" aria-labelledby="tab-quest" style="display:grid;gap:14px">
+        <p class="hint">A quiz room is a lecture topic's puzzle page played for XP: students open it from the Lecture quests tab of the practice room, in full screen with the practice room's lock. Release a room in class; after its closing time a solve earns half the XP. The Watch examples and anonymous play stay open on the public page either way.</p>
+        <div id="quest-rooms" style="display:grid;gap:14px"><p class="muted">loading…</p></div>
+      </div>
     </div>
   </section>
 </div>
@@ -146,6 +152,6 @@
 
 <script src="app/js/env.js"></script>
 <script src="app/js/config.js?v=24"></script>
-<script src="app/practice/practice-admin.js?v=8"></script>
+<script src="app/practice/practice-admin.js?v=9"></script>
 </body>
 </html>
