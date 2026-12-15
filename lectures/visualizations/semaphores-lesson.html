@@ -345,7 +345,7 @@ scene('Why it matters', ()=>({s:0,n:0}), [
   return v;
 });
 
-const GOALS=[['Explain why cooperating processes need synchronization','the two hand-off rules'],['Define a semaphore, and say what its value means','wait() and signal()'],
+const GOALS=[['Explain why cooperating processes need synchronization','the two hand-off rules'],['Define a semaphore, and say what its value means','wait() and signal(); binary and counting'],
   ['Use a semaphore to force an order, to share a pool, and as a lock','three patterns'],['Solve the bounded-buffer problem with semaphores','chars, space and lock'],['Recognise a deadlock and prevent it','take resources in one order']];
 function chaptersFor(k){ const a=SC.map((s,i)=>(s.obj||[]).includes(k)?i+1:0).filter(Boolean); const parts=[]; let st=null, pv=null;
   a.forEach(n=>{ if(st===null){ st=n; pv=n; } else if(n===pv+1) pv=n; else { parts.push(st===pv?''+st:st+'–'+pv); st=n; pv=n; } });
@@ -447,8 +447,24 @@ scene('The semaphore', ()=>({S:2,ps:{P1:'out',P2:'out',P3:'out'},q:[],g:false}),
   {cap:'<b>wait(S)</b>: if S &gt; 0, take one and go on.', more:'P1 calls wait(S). S was 2, so it becomes 1 and P1 continues.', do:[m=>{m.S--;m.ps.P1='in'}]},
   {cap:'When S = 0, wait() puts the process to <b class="kbad">sleep</b>. A sleeping process uses no CPU.', more:'P2 takes the last one. P3 finds S = 0 and is put on the semaphore’s queue.', dt:1000, do:[m=>{m.S--;m.ps.P2='in'}, m=>{m.ps.P3='slp';m.q.push('P3')}]},
   {cap:'<b>signal(S)</b>: give one back. If someone is asleep, wake them instead.', more:'P1 leaves and signals. P3 was waiting, so it wakes up and goes in; S stays 0.', dt:1000, do:[m=>{m.ps.P1='out'}, m=>{m.ps.P3='in';m.q.shift()}]},
-  {cap:'Started at K, the (i+K)-th wait() passes only after the i-th signal().', more:'In older texts: P(s) for wait (Dutch “proberen”, to try) and V(s) for signal (“verhogen”, to raise).', do:[m=>{m.g=true}]}
+  {cap:'Sleeping is not spinning. Looping until S &gt; 0 is <b class="kbad">busy waiting</b>: it burns the CPU.', more:'A busy-waiting lock is a spinlock, fine only for very short waits. A semaphore puts the process to sleep in its waiting queue instead.', do:[m=>{m.view='spin'}]},
+  {cap:'A <b class="kacc">binary semaphore</b> only holds 0 or 1; a <b class="kacc">counting semaphore</b> any value from 0 up.', more:'Binary: a lock (start at 1, the job of a mutex) or a go signal (start at 0). Counting: K resources, or items in a buffer.', do:[m=>{m.view='kinds'}]},
+  {cap:'Started at K, the (i+K)-th wait() passes only after the i-th signal().', more:'In older texts: P(s) for wait (Dutch “proberen”, to try) and V(s) for signal (“verhogen”, to raise).', do:[m=>{m.view='';m.g=true}]}
 ], m=>{
+  if(m.view==='spin') return [box('bw',60,92,560,470,{title:'Busy waiting',sub:'a spinlock: the process keeps the CPU',top:1,tone:'zbad'}),
+      code('bwc',100,196,480,['while (S <= 0)','    ;          // try again, and again','S = S − 1;'],{mark:['bad','bad','']}),
+      pill('bwp',100,350,'CPU busy for the whole wait',{tone:'bad'}), txt('bwt',100,420,480,'Fine only when the wait is a few instructions long, on another core.',{size:19,color:'muted'}),
+      box('bl',660,92,560,470,{title:'Blocking (a semaphore)',sub:'the process sleeps in S’s waiting queue',top:1,tone:'zok'}),
+      code('blc',700,196,480,['if (S == 0)','    sleep();   // in S’s queue, no CPU','S = S − 1;'],{mark:['','hot','']}),
+      pill('blp',700,350,'CPU free for the other processes',{tone:'ok'}), txt('blt',700,420,480,'signal(S) moves the sleeper back to the ready queue.',{size:19,color:'muted'})];
+  if(m.view==='kinds') return [box('kb',60,92,560,470,{title:'Binary semaphore',sub:'S is only ever 0 or 1',top:1,tone:'hot'}),
+      jar('kbj',235,190,'binary',1,{label:'S = 1',w:210,h:170}),
+      txt('kb1',100,390,480,'• start at <b>1</b>: a lock, one process at a time (the job of a mutex lock)',{size:20}),
+      txt('kb2',100,450,480,'• start at <b>0</b>: a go signal, one process waits for another',{size:20}),
+      box('kc',660,92,560,470,{title:'Counting semaphore',sub:'S can be 0, 1, 2, 3, …',top:1,tone:'lock'}),
+      jar('kcj',835,190,'counting',3,{label:'S = 3',w:210,h:170}),
+      txt('kc1',700,390,480,'• start at <b>K</b>: K identical resources (printers, connections)',{size:20}),
+      txt('kc2',700,450,480,'• start at <b>0</b>: counts items as they arrive (chars in the buffer)',{size:20})];
   const v=[jar('jar',535,88,'semaphore S',m.S,{label:'S = '+m.S}),
            box('def',60,96,420,180,{title:'an integer ≥ 0',sub:'changed only by wait() and signal(), each one atomic',top:1}),
            code('ops',820,96,400,['wait(S):','  if S > 0: S = S − 1','  else: sleep','signal(S):','  if someone sleeps: wake one','  else: S = S + 1'],{}),
@@ -473,7 +489,7 @@ function laneItems(m){
 }
 scene('Pattern 1: force an order', ()=>({rec:false,st:{},s:0,panels:false}), [
   {cap:'Goal: statement A2 must finish before B4 starts.', more:'A and B are two processes. Without help, B4 might run first.', do:[m=>{}]},
-  {cap:'Recipe: start s at 0, <b class="kacc">signal(s)</b> at the tail of the arrow, <b class="kacc">wait(s)</b> at its head.', more:'signal right after A2; wait right before B4.', do:[m=>m.rec=true]},
+  {cap:'Recipe: start s at 0, <b class="kacc">signal(s)</b> at the tail of the arrow, <b class="kacc">wait(s)</b> at its head.', more:'signal right after A2; wait right before B4. s only ever holds 0 or 1 here: a binary semaphore used as a signal.', do:[m=>m.rec=true]},
   {cap:'B gets there first and sleeps in wait(s). It wakes only when A signals.', more:'So A2 always finishes before B4, whatever order the scheduler picks.', dt:650,
    do:[m=>m.st.B1='done', m=>m.st.B2='done', m=>m.st.B3='done', m=>m.st.wt='slp', m=>m.st.A1='done', m=>m.st.A2='done', m=>{m.st.sig='done';m.st.wt='woke'}, m=>m.st.B4='done']},
   {cap:'One tool, many orders. The starting value picks the job.', more:'B before C: S = 0. No overlap: S = 1 around both blocks. Two arrows that cross: two semaphores at 0, each process signals first, then waits.', do:[m=>m.panels=true]}
@@ -490,7 +506,7 @@ scene('Pattern 1: force an order', ()=>({rec:false,st:{},s:0,panels:false}), [
 /* ---------- 7. Pattern 2: a pool ---------- */
 const PX={P1:170,P2:390,P3:610,P4:830}, PR=[330,560,790];
 scene('Pattern 2: a pool of K', ()=>({S:3,use:{P1:null,P2:null,P3:null,P4:null},slp:false}), [
-  {cap:'Three identical printers. Start the semaphore at K = 3.', more:'Any process may use any printer, but only three at a time.', do:[m=>{}]},
+  {cap:'Three identical printers. Start a <b class="kacc">counting semaphore</b> at K = 3.', more:'Any process may use any printer, but only three at a time.', do:[m=>{}]},
   {cap:'Each wait() takes one. The value is the number still free.', dt:750, do:['P1','P2','P3'].map((p,i)=>m=>{m.use[p]=i;m.S--;})},
   {cap:'A fourth process finds S = 0 and <b class="kbad">sleeps</b>.', do:[m=>m.slp=true]},
   {cap:'signal() returns a printer and wakes the sleeper. Invariant: <b class="kacc">S = printers left in the pool</b>.', dt:1000, do:[m=>{m.use.P2=null}, m=>{m.use.P4=1;m.slp=false}]}
@@ -560,7 +576,7 @@ scene('A new problem: two at once', ()=>atmInit(false), [
   {cap:'You and a friend take $40 each from the same account, at the same moment, on two ATMs.', do:[m=>{}]},
   {cap:'<code>balance = balance − 40</code> looks like one step. The CPU does three: read, subtract, write.', more:'The ATM reads the balance into a register t, subtracts, and writes t back.', do:[m=>m.mode='code']},
   {cap:'One after the other: $80 handed out, balance $220. <b class="kok">Correct.</b>', dt:520, do:[0,0,0,0,1,1,1,1].map(i=>m=>atmStep(m,i))},
-  {cap:'Interleaved: both read 300 before either writes. <b class="kbad">One withdrawal is lost.</b>', more:'Each ATM is correct on its own. The interleaving is not.', dt:620,
+  {cap:'Interleaved: both read 300 before either writes. <b class="kbad">One withdrawal is lost.</b>', more:'This is a <b>race condition</b>: the result depends on the order in which the steps happen to run. Each ATM is correct on its own; the interleaving is not.', dt:620,
    do:[m=>Object.assign(m,atmInit(false))].concat([0,1,0,1,0,1,0,1].map(i=>m=>atmStep(m,i)))},
   {cap:'Your turn: you are the scheduler. Find a wrong order, then a right one.', more:'Click ATM 1 or ATM 2 to run its next line. Reset to start again.', hold:9000,
    do:[m=>{Object.assign(m,atmInit(false));m.play=true;}]},
@@ -574,7 +590,7 @@ scene('A new problem: two at once', ()=>atmInit(false), [
   return v;
 });
 scene('Pattern 3: one at a time', ()=>Object.assign(atmInit(true),{gran:false,race:0,final:false}), [
-  {cap:'A semaphore that starts at <b class="klock">1</b> is a lock: wait(lock) before the critical section, signal(lock) after.', do:[m=>{}]},
+  {cap:'A <b class="kacc">binary semaphore</b> that starts at <b class="klock">1</b> is a lock: wait(lock) before the critical section, signal(lock) after.', more:'Used this way it does the job of a mutex lock: whoever gets in first keeps the others out until it signals.', do:[m=>{}]},
   {cap:'ATM 2 sleeps until ATM 1 signals. The balance always ends at <b class="kok">$220</b>.', dt:600, do:[0,1,0,0,0,0,0,1,1,1,1,1].map(i=>m=>atmStep(m,i))},
   {cap:'How big should a lock be? One for the bank is safe but slow; one per account runs different accounts in parallel.', more:'This choice is called the granularity of the lock.', do:[m=>m.gran=true]},
   {cap:'The same bug hits the buffer when there are <b>two producers</b>: both write at the same <code>in</code>.', more:'P1 writes A into slot 0; P2 writes X into slot 0 before P1 moves in. A is gone, and slot 1 stays empty.', dt:800,
@@ -620,6 +636,14 @@ function xferView(m){
   if(m.fix&&m.t1==='both') v.push(pill('fx',440,548,'✓ no cycle: T1 finishes, then T2',{tone:'ok'}));
   return v;
 }
+function livView(m){
+  const L=[['Deadlock','A cycle: every process in the group waits for another one in it. Nobody moves.','zbad'],
+           ['Starvation','The others go on; one process is always passed over, for example by a waiting queue served last in, first out.','lock'],
+           ['Priority inversion','A low-priority process holds a lock a high-priority one needs, and a medium one keeps the low one off the CPU. Fix: priority inheritance.','pb']];
+  const v=L.slice(0,m.n).map(([t,d,tone],i)=>box('lv'+i,60+i*400,110,370,330,{title:t,sub:'<span style="font-size:21px;line-height:1.45;color:var(--ink)">'+d+'</span>',top:1,left:1,tone}));
+  if(m.n>=3) v.push(pill('lvp',230,480,'liveness: every process eventually makes progress'));
+  return v;
+}
 const DC=[400,335], PHR=205, CHR=128;
 const ang=i=>(-90+i*72)*Math.PI/180;
 function dineView(m){
@@ -649,19 +673,29 @@ scene('The dark side: deadlock', ()=>({mode:'x',h:{},w:{},bal:{'7310':500,'8420'
   {cap:'Number the chopsticks and always take the <b class="kacc">lower number first</b>. P4 reaches for 0, not 4: the cycle cannot close.', more:'P4 waits holding nothing, so P3 can take chopstick 4 as well and eat.', dt:900,
    do:[m=>{m.cyc=false;m.num=true;m.ph=['','','','',''];m.cs=[null,null,null,null,null]}, m=>{[0,1,2,3].forEach(i=>{m.cs[i]=i;m.ph[i]='hold'});m.ph[4]='wait'}, m=>{m.cs[4]=3;m.ph[3]='eat';m.fixed=true}]},
   {cap:'Same fix for the bank: lock the lower account first. One transfer finishes, then the other.', dt:900,
-   do:[m=>Object.assign(m,{mode:'x',fix:true,dead:false,h:{},w:{},code:true}), m=>{m.h['7310']='T1'}, m=>{m.h['8420']='T1';m.t1='both';m.w.T2='7310'}]}
-], m=>m.mode==='d'?dineView(m):xferView(m));
+   do:[m=>Object.assign(m,{mode:'x',fix:true,dead:false,h:{},w:{},code:true}), m=>{m.h['7310']='T1'}, m=>{m.h['8420']='T1';m.t1='both';m.w.T2='7310'}]},
+  {cap:'Two more ways to wait for ever: <b class="kbad">starvation</b> and <b class="kbad">priority inversion</b>.', more:'With deadlock, they are liveness failures: nothing is computed wrong, but some process never gets on. Liveness means every process eventually makes progress.', dt:450,
+   do:[m=>{m.mode='liv';m.n=1}, m=>{m.n=2}, m=>{m.n=3}]}
+], m=>m.mode==='d'?dineView(m):m.mode==='liv'?livView(m):xferView(m));
 
 /* ---------- Summary ---------- */
 scene('What to remember', ()=>({s:0,n:0}), [
   {cap:'One integer, two atomic operations. The starting value tells you the job.', do:[m=>{}]},
+  {cap:'The words to know, in one place.', more:'Each one came up in the lesson. Use them in your answers: the exam asks for them by name.', dt:120,
+   do:[1,2,3,4,5].map(n=>m=>{m.s='terms';m.n=n})},
   {cap:'Check yourself: one question for each goal.', more:'If one is hard, go back to its chapter: the numbers are on the right.', dt:450, do:[1,2,3,4,5].map(n=>m=>{m.s=1;m.n=n})},
   {cap:'Next: the classical problems in full, then deadlock in depth.', more:'Topic 8 solves the bounded-buffer, readers–writers and dining-philosophers problems with the POSIX and Java tools. Topic 9 is about deadlock.', do:[m=>{m.s=2}]},
   {cap:'Now try it yourself: on each page you are the scheduler.', more:'Semaphore patterns has every example from this lesson; producer–consumer and dining philosophers go deeper.', do:[m=>{m.s=3}]}
 ], m=>{
-  if(m.s===1){ const Q=['Why must a consumer sometimes wait, and for what?','S = 0 and a process calls wait(S). What happens to it?','Which starting value forces an order? Lets K in at once? Makes a lock?',
+  if(m.s===1){ const Q=['Why must a consumer sometimes wait, and for what?','S = 0 and a process calls wait(S). What happens to it? Why is that better than busy waiting?','Which starting value forces an order? Lets K in at once? Makes a lock? Which of these are binary semaphores?',
       'Which semaphore stops the producer when the buffer is full, and which stops the consumer when it is empty?','Two transfers lock two accounts in opposite order. What goes wrong, and what is the fix?'];
     const v=[]; Q.slice(0,m.n).forEach((q,i)=>{ const y=92+i*96; v.push(circ('cn'+i,110,y+40,34,''+(i+1),{tone:'ok',fs:28}), box('cq'+i,170,y,800,80,{title:q,left:1,fs:21}), pill('cc'+i,1000,y+18,chaptersFor(i+1))); }); return v; }
+  if(m.s==='terms'){ const K=[['semaphore','an integer ≥ 0, changed only by atomic wait() and signal()'],['wait() · P()','take one, or sleep while it is 0'],['signal() · V()','give one back, or wake a sleeper'],
+      ['binary semaphore','only 0 or 1: a lock, or a one-time signal'],['counting semaphore','any value ≥ 0: K resources, items in a buffer'],['mutex lock','one holder at a time; a binary semaphore at 1 does the same job'],
+      ['busy waiting','looping until a condition holds; a spinlock burns CPU'],['precedence constraint','a ≺ b: event a must come before event b'],['critical section','code that changes shared data'],
+      ['mutual exclusion','at most one process in its critical section'],['race condition','the result depends on the order of the steps'],['deadlock','a cycle of processes, each waiting for another'],
+      ['starvation','one process waits for ever while the others go on'],['priority inversion','high priority waits on low priority; fix: inheritance'],['liveness','every process eventually makes progress']];
+    return K.slice(0,m.n*3).map(([t,d],i)=>box('tm'+i,60+(i%3)*390,86+Math.floor(i/3)*100,370,90,{title:t,sub:d,left:1,fs:19})); }
   if(m.s===2) return [box('nw0',80,170,300,220,{title:TOP('TODAY','Topic 7'),sub:'semaphores: count, order, protect',tone:'ok'}), arr('na',[[384,280],[466,280]],{c:'acc'}),
       box('nw1',470,170,330,220,{title:TOP('NEXT','Topic 8'),sub:'bounded buffer, readers–writers and dining philosophers in full; POSIX and Java tools',tone:'hot'}), arr('nb',[[804,280],[886,280]],{c:'acc'}),
       box('nw2',890,170,310,220,{title:TOP('THEN','Topic 9'),sub:'deadlock: conditions, graphs, avoidance and detection'})];
