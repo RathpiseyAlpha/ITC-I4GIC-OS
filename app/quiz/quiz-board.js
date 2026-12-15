@@ -58,6 +58,8 @@
         }).catch(function (err) {
             if (err.status === 401) { sessionStorage.removeItem('authToken'); toPortal(); }
             else if (err.status === 403) notInstructor('Only the instructor can open the quiz board.');
+            else if (err.status === 404 && !data) { $('screen').classList.add('hidden'); $('app').classList.remove('hidden'); $('rooms').innerHTML = '<p class="note-off">The API on the course server does not have the quiz rooms yet. On the server: pull the repository, ' +
+                'copy server/practice/private/quests/ there, run examctl install again and restart the API (itc-os-presence).</p>'; }
             else job('error', 'error: ' + err.message);
         });
     }

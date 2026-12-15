@@ -52,6 +52,11 @@
                 return;
             }
             if (err.status === 403) { sessionStorage.removeItem('authToken'); toPortal(); return; }
+            if (err.status === 404 && !data) {   // the course server has not been updated with the quiz rooms yet
+                screen('<p class="prompt">quiz rooms</p><p>The quiz rooms are not open on the course server yet. Your instructor opens them in class.</p>' +
+                    '<p class="muted"># this page looks again every 30 seconds.</p><p class="acts"><a class="btn btn-tool" href="practice.html">practice ▶</a><a class="btn btn-tool" href="index.html#browse">← menu</a></p>');
+                return;
+            }
             if (!data) screen('<p class="err">error: ' + esc(err.message) + '</p><p class="muted"># this page tries again in 30 seconds.</p>');
         });
     }
