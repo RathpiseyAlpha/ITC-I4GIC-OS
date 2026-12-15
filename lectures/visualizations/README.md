@@ -22,6 +22,7 @@ Step-through, animated explanations of OS concepts. Each file is **self-containe
 | [burst-prediction.html](burst-prediction.html) | Predicting the next CPU burst with the exponential average, with an α slider and a chart | Week 5 (Ch 5) |
 | [mlfq.html](mlfq.html) | Multilevel feedback queue: demotion after a full quantum, staying up after early I/O, and the priority boost | Week 6 (Ch 6) |
 | [critical-section.html](critical-section.html) | Race conditions: you choose which thread runs each instruction and test six attempts at mutual exclusion, from no lock to Peterson and test-and-set. Two robots act out each step (door, room, shared counter, lock, turn and flags), and the lines that make each attempt work or fail are tagged in the code | Week 7 (Ch 7) |
+| [semaphore-patterns.html](semaphore-patterns.html) | Semaphore patterns: what the value counts (tokens, a pool of K), ordering with the arrow recipe (S = 0, a rendezvous, and the deadlock when each process waits first), two ATM withdrawals that lose an update and the lock that fixes it (one lock or one per account), and two transfers that deadlock until locks are taken lowest account first | Week 8 (Ch 8) |
 | [producer-consumer.html](producer-consumer.html) | Semaphores & producer/consumer (bounded buffer): why FIFO buffering, precedence with a semaphore = 0, counting semaphores (`chars`/`space`), and `lock = 1` as a mutex for two producers — each shown broken ✗ then fixed ✓ | Week 8 (Ch 8) |
 | [pc-sandbox.html](pc-sandbox.html) | Semaphore sandbox: place `wait()` and `signal()` yourself, interleave producer and consumer, and see data loss, races or deadlock reported live | Week 8 (Ch 8) |
 | [dining-philosophers.html](dining-philosophers.html) | Dining philosophers: find the schedule that deadlocks the table, then try three fixes | Week 8 (Ch 8) |
@@ -44,6 +45,8 @@ Each one has two modes:
 - **Build your own / Custom data** — a sandbox where students define their own scenario:
   - *RAG*: add processes, resources, and request/assignment edges, then run cycle detection on their own graph.
   - *Banker's*: choose the number of resource types and processes, edit the Allocation / Max / Total matrices (Available is computed live), and test their own resource request for grant/deny.
+
+**Text: Key points / Full.** The Synchronization pages (critical section, semaphore patterns, producer/consumer, sandbox, dining philosophers, readers–writers) have a switch above the theme button. *Key points* (the default) keeps the pictures and shows one short line per step with the rule as a formula; *Full* shows every explanation. The choice is remembered in the browser (`os-text`), like the theme. A page opts in by loading [viz-text.js](viz-text.js) in its `<head>`; the rules are at the end of [os-theme.css](os-theme.css).
 
 > ⚠️ **GitHub does not run `.html` files** — clicking the links above on github.com shows the *source code*, not the animation. Use one of the live options below.
 

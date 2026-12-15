@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <script>try{var t=localStorage.getItem('os-theme')||'light';if(t==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
+<script src="viz-text.js"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Dining Philosophers</title>
@@ -86,6 +87,8 @@
   .waitArrow{stroke:var(--bad);stroke-width:2.5;fill:none;stroke-dasharray:6 4}
   .code{font-family:var(--mono);font-size:12.5px;line-height:1.6;background:var(--s1);border:1px solid var(--border);border-radius:8px;padding:10px 12px;white-space:pre;overflow-x:auto;color:var(--t1)}
   table.t td.me{font-weight:700}
+
+html[data-text=lite] .hint{display:none}
 </style>
 <style id="os-theme-vars">
 html[data-theme=light]{
@@ -149,12 +152,16 @@ html[data-theme=light] body{background:var(--bg);color:var(--ink)}
 const N=5;
 const STRATS=[
  {id:'naive', name:'Simple', code:'wait(fork[i]);            // left\nwait(fork[(i+1) % 5]);    // right\n  eat();\nsignal(fork[i]);\nsignal(fork[(i+1) % 5]);',
+  key:'Everyone takes the left fork first: five held forks, five waits, a cycle.', rule:'left, then right',
   why:'Everyone takes the left fork first. If all five do that before anyone takes a right fork, each one holds a fork and waits for a neighbour: <b>circular wait</b>.'},
  {id:'order', name:'Resource ordering', code:'first  = min(i, (i+1) % 5);\nsecond = max(i, (i+1) % 5);\nwait(fork[first]);\nwait(fork[second]);\n  eat();\nsignal(fork[second]);\nsignal(fork[first]);',
+  key:'Lower-numbered fork first: nobody holds a high fork while waiting for a low one.', rule:'min(i, i+1) first',
   why:'Forks are numbered and always taken in increasing order. Philosopher 4 therefore reaches for fork 0 first, not fork 4. A cycle of waits would need someone to hold a higher fork while waiting for a lower one, which never happens.'},
  {id:'room', name:'At most 4 at the table', code:'wait(room);               // counting semaphore = 4\nwait(fork[i]);\nwait(fork[(i+1) % 5]);\n  eat();\nsignal(fork[i]);\nsignal(fork[(i+1) % 5]);\nsignal(room);',
+  key:'Only 4 may sit down: one of them can always get two forks.', rule:'room = 4',
   why:'Only four philosophers may hold forks at once. Four philosophers and five forks: at least one of them can always get two forks, so the circle of waits can never close.'},
  {id:'both', name:'Both forks or none', code:'// inside a monitor (or under one mutex)\nwhile (!free(left) || !free(right))\n    wait();               // holds nothing while waiting\ntake(left); take(right);\n  eat();\nrelease(left); release(right);',
+  key:'Take both forks at once, or none: no hold-and-wait. Starvation is still possible.', rule:'both or none',
   why:'A philosopher takes the forks only when <b>both</b> are free, in one atomic step, so nobody ever holds one fork while waiting: no hold-and-wait. Deadlock is gone, but a philosopher whose neighbours take turns eating can still <b>starve</b>.'},
 ];
 const $=id=>document.getElementById(id);
@@ -217,16 +224,17 @@ function render(){
     '<tr><th style="text-align:left">meals eaten by P<i>i</i></th>'+ph.map(p=>'<td class="me">'+p.meals+'</td>').join('')+'</tr>'+
     (S.id==='room'?'<tr><th style="text-align:left">room</th><td colspan="5">'+room+'</td></tr>':'');
   $('algos').innerHTML=STRATS.map(s=>'<button class="'+(s===S?'active':'')+'" onclick="setStrat(\''+s.id+'\')">'+s.name+'</button>').join('');
-  $('code').textContent=S.code; $('why').innerHTML=S.why;
+  $('code').textContent=S.code; $('why').innerHTML=vizText.pick('<div class="keyline">'+S.key+'</div><div style="margin-top:8px"><span class="rule">'+S.rule+'</span></div>', S.why);
   $('stepLabel').textContent=S.name+' · '+steps+' actions';
-  let v='', vc='', txt=last||'Click a philosopher (or press <b>Random step</b>). Each click runs that philosopher’s next line of code. Can you make all five wait forever?';
-  if(dead){ stopPlay(); v='☠ Deadlock — every philosopher is blocked'; vc='bad'; txt+=' <br>The red arrows show who waits for whom: P0 → P1 → P2 → P3 → P4 → P0, a <b>cycle</b>. Nobody can release a fork, because releasing only happens after eating.'; }
+  let v='', vc='', txt=last||vizText.pick('Click a philosopher to run its next line. Can you make all five wait forever?','Click a philosopher (or press <b>Random step</b>). Each click runs that philosopher’s next line of code. Can you make all five wait forever?');
+  if(dead){ stopPlay(); v='☠ Deadlock — every philosopher is blocked'; vc='bad'; txt+=vizText.pick(' <br>Red arrows: a <b>cycle</b> of waits.',' <br>The red arrows show who waits for whom: P0 → P1 → P2 → P3 → P4 → P0, a <b>cycle</b>. Nobody can release a fork, because releasing only happens after eating.'); }
   else if(steps>=30){ const mn=Math.min(...ph.map(p=>p.meals)), mx=Math.max(...ph.map(p=>p.meals)); if(mn===0&&mx>=3){ v='⚠ P'+ph.findIndex(p=>p.meals===0)+' has not eaten yet — starvation is still possible'; vc='warn'; } else { v='✓ No deadlock so far'; vc='ok'; } }
   $('captionText').innerHTML=txt; $('verdict').textContent=v; $('verdict').className='verdict '+vc;
 }
 document.addEventListener('keydown',e=>{ const tag=(e.target.tagName||'').toLowerCase(); if(tag==='input'||tag==='select') return;
   if(e.key>='0'&&e.key<='4') act(+e.key); else if(e.key==='ArrowRight') randomStep(); else if(e.key===' '){ e.preventDefault(); togglePlay(); } });
 reset();
+window.addEventListener('textmodechange',render);
 </script>
 <script>(function(){function h(){var el=document.querySelector("header");document.documentElement.style.setProperty("--hh",(el?el.offsetHeight:92)+"px");}window.addEventListener("resize",h);h();})();</script>
 <script>(function(){

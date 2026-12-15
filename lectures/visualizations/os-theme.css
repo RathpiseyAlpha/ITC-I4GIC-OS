@@ -56,3 +56,13 @@ button.primary,.viewtoggle button.active{background:var(--accent);border-color:v
 
 /* index: the card area clips its overflow, so the cards there take a shorter shadow */
 .grid a.card{box-shadow:0 3px 12px rgba(13,31,60,.08)}
+
+/* Text mode (viz-text.js): "Key points" sets html[data-text=lite]. Class "more" shows only in Full,
+   class "key" only in Key points. .keyline is the one-line key point; .rule is a constraint written as a formula. */
+html[data-text=lite] .more{display:none!important}
+html:not([data-text=lite]) .key{display:none!important}
+.keyline{display:flex;gap:10px;align-items:flex-start;font-size:15px;line-height:1.45;font-weight:600;color:var(--ink)}
+.keyline::before{content:"";flex:0 0 6px;align-self:stretch;border-radius:3px;background:var(--accent)}
+.rule{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:10px;border:1px solid var(--accent);
+  background:var(--s3);color:var(--ink);font:600 14px/1.2 var(--mono);white-space:nowrap}
+.rule .lt{font-family:var(--sans);color:var(--accent);font-weight:700}

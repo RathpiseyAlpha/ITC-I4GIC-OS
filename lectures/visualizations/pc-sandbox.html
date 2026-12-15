@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <script>try{var t=localStorage.getItem('os-theme')||'light';if(t==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
+<script src="viz-text.js"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Semaphore Sandbox — Producer / Consumer (build your own)</title>
@@ -173,6 +174,8 @@
   .fsRoot:-webkit-full-screen .fsExit{display:inline-flex;align-items:center;gap:6px}
   .fsRoot:fullscreen .side{top:14px}
   .fsRoot:-webkit-full-screen .side{top:14px}
+
+html[data-text=lite] .hint{display:none}
 </style>
 <style id="os-theme-vars">
 html[data-theme=light]{

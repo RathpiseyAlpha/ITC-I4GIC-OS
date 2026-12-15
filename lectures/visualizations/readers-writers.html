@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <script>try{var t=localStorage.getItem('os-theme')||'light';if(t==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
+<script src="viz-text.js"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Readers–Writers</title>
@@ -94,6 +95,8 @@
   .var .v{font-size:22px;font-weight:800}
   .log{font-size:12.5px;line-height:1.6;max-height:150px;overflow:auto;color:var(--t1);border:1px solid var(--border);border-radius:8px;padding:8px 12px;background:var(--s1)}
   .code{font-family:var(--mono);font-size:12px;line-height:1.55;background:var(--s1);border:1px solid var(--border);border-radius:8px;padding:10px 12px;white-space:pre;overflow-x:auto;color:var(--t1)}
+
+html[data-text=lite] .hint{display:none}
 </style>
 <style id="os-theme-vars">
 html[data-theme=light]{
@@ -164,9 +167,9 @@ signal(mutex);</div>
 
 <script>
 const POL=[
- {id:'rp', name:'Readers-preference', about:'A reader enters whenever no writer is <i>inside</i>, even if a writer has been waiting. Readers never wait for other readers.'},
- {id:'wp', name:'Writers-preference', about:'As soon as a writer is waiting, new readers must queue behind it. Writers get in as early as possible.'},
- {id:'fair', name:'Fair (FIFO)', about:'Everyone is served in arrival order. Readers that are next to each other in the queue still enter together.'},
+ {id:'rp', name:'Readers-preference', key:'Readers get in whenever no writer is inside. Writers can starve.', about:'A reader enters whenever no writer is <i>inside</i>, even if a writer has been waiting. Readers never wait for other readers.'},
+ {id:'wp', name:'Writers-preference', key:'A waiting writer stops new readers. Readers can starve.', about:'As soon as a writer is waiting, new readers must queue behind it. Writers get in as early as possible.'},
+ {id:'fair', name:'Fair (FIFO)', key:'Arrival order for all. Neighbouring readers still share.', about:'Everyone is served in arrival order. Readers that are next to each other in the queue still enter together.'},
 ];
 const $=id=>document.getElementById(id);
 let pol=POL[0], people, clock, nR, nW, log, last, demo=null, demoTimer=null;
@@ -211,7 +214,7 @@ function render(){
   $('log').innerHTML=log.length?log.join('<br>'):'<span class="none">No events yet.</span>';
   $('algos').innerHTML=POL.map(p=>'<button class="'+(p===pol?'active':'')+'" onclick="setPol(\''+p.id+'\')">'+p.name+'</button>').join('');
   $('stepLabel').textContent=pol.name+' · event '+clock;
-  $('captionText').innerHTML=last||pol.about+' Add readers and writers, then click people inside the database to make them leave. Or run a demo and switch policy to compare.';
+  $('captionText').innerHTML=last||vizText.pick('<div class="keyline">'+pol.key+'</div>', pol.about+' Add readers and writers, then click people inside the database to make them leave. Or run a demo and switch policy to compare.');
   let v='', vc=''; const starving=w.find(p=>clock-p.arr>=6);
   if(starving){ v='⚠ '+starving.id+' has waited '+(clock-starving.arr)+' events while others kept entering — starvation'; vc='bad'; }
   else if(clock>=8&&!w.length){ v='✓ Nobody is left waiting'; vc='ok'; }
@@ -221,6 +224,7 @@ function render(){
 document.addEventListener('keydown',e=>{ const tag=(e.target.tagName||'').toLowerCase(); if(tag==='input'||tag==='select') return;
   if(e.key==='r'||e.key==='R') arrive('R'); else if(e.key==='w'||e.key==='W') arrive('W'); else if(e.key==='ArrowRight') leaveOldest(); });
 reset();
+window.addEventListener('textmodechange',render);
 </script>
 <script>(function(){function h(){var el=document.querySelector("header");document.documentElement.style.setProperty("--hh",(el?el.offsetHeight:92)+"px");}window.addEventListener("resize",h);h();})();</script>
 <script>(function(){

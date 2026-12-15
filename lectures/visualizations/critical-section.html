@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <script>try{var t=localStorage.getItem('os-theme')||'light';if(t==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
+<script src="viz-text.js"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Critical Section Lab — race conditions and locks</title>
@@ -182,6 +183,8 @@
   @media (prefers-reduced-motion:reduce){ .bot,.bub,.room,.flag,.pad .shackle{transition:none} .bot svg.body,.box,.room,.lost{animation:none!important} }
   @media (max-width:640px){ .bub{font-size:11px} .room .rl{display:none} }
   .sect .ln.pc::before{top:4px}
+
+html[data-text=lite] .hint{display:none}
 </style>
 <style id="os-theme-vars">
 html[data-theme=light]{

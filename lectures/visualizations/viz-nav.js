@@ -21,6 +21,7 @@
     ['burst-prediction.html', 'Predicting the Next CPU Burst'],
     ['mlfq.html', 'Multilevel Feedback Queue'],
     ['critical-section.html', 'Critical Section & Race Conditions'],
+    ['semaphore-patterns.html', 'Semaphore Patterns'],
     ['producer-consumer.html', 'Semaphores: Producer / Consumer'],
     ['pc-sandbox.html', 'Semaphore Sandbox'],
     ['dining-philosophers.html', 'Dining Philosophers'],
