@@ -4082,6 +4082,11 @@ def _quest_closed(common, qs, topic, now=None):
     return _QUEST_SHUT.get(qs.room_state(topic, now)["state"], "")
 
 
+def _quest_schedule_view(sch):
+    """A room's schedule for a student: not who set it, or when."""
+    return {k: v for k, v in sch.items() if k not in ("set_by", "set_at")}
+
+
 def _quest_progress(prac, qs, mod, user, st=None):
     runs = prac.runs(user)
     st = st or prac.standings(prac.ledger(), prac.all_metas()).get(user) or prac.empty_standing()
@@ -4121,7 +4126,7 @@ def route_practice_quests():
         done = sum(1 for x in lv for s in x["stages"].values() if s["cleared"])
         xp = sum(s["xp"] for x in lv for s in x["stages"].values() if s["cleared"])
         out.append({"id": tid, "title": mod.TOPIC["title"], "lecture": mod.TOPIC.get("lecture", ""), "page": mod.TOPIC["page"],
-                    "schedule": qs.room_state(tid, now), "closed_why": _quest_closed(common, qs, tid, now), "cleared": done,
+                    "schedule": _quest_schedule_view(qs.room_state(tid, now)), "closed_why": _quest_closed(common, qs, tid, now), "cleared": done,
                     "total": 2 * len(lv), "levels": len(lv), "stars": sum(s["best"] for x in lv for s in x["stages"].values()),
                     "max_stars": 6 * len(lv)})
     return jsonify({"quests": out, "now": now, "me": {"id": _USER_TO_SID.get(user, ""), "user": user}})
@@ -4139,7 +4144,7 @@ def route_practice_quest():
     room = prac.runs(user).get(qs.room_sid(tid)) or {}
     p = profs.get(user) or {}
     now = time.time()
-    return jsonify({"topic": dict(mod.TOPIC), "levels": _quest_progress(prac, qs, mod, user, st), "schedule": qs.room_state(tid, now),
+    return jsonify({"topic": dict(mod.TOPIC), "levels": _quest_progress(prac, qs, mod, user, st), "schedule": _quest_schedule_view(qs.room_state(tid, now)),
                     "closed_why": _quest_closed(common, qs, tid, now), "now": now, "profile": {k: profile[k] for k in ("xp", "rank", "next", "week")},
                     "room": {"open": bool(room.get("open")), "attempt": int(room.get("attempt", 0))},
                     "me": {"id": _USER_TO_SID[user], "nick": p.get("nick", "")},

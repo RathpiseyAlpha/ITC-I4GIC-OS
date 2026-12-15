@@ -9,7 +9,7 @@
     var PAGE = 'quiz-board.html';
     var T = window.QuizTime;
     var token = sessionStorage.getItem('authToken') || '';
-    var data = null, editing = false, lastState = '';
+    var data = null, editing = false, lastState = '', drawnKey = '';
     var LABEL = { open: 'OPEN', late: 'HALF XP', scheduled: 'SCHEDULED', closed: 'CLOSED', none: 'NO SESSION' };
 
     function $(id) { return document.getElementById(id); }
@@ -51,8 +51,10 @@
             data = d;
             $('screen').classList.add('hidden');
             $('app').classList.remove('hidden');
+            // the forms are drawn again only when a schedule changes (and nobody is typing in one); otherwise only the
+            // heads and the tables, so an open or closed section stays as it is
             var a = document.activeElement, inForm = a && a.closest && a.closest('form.sched');
-            if (!editing && !inForm) draw(); else drawTables();
+            if (!drawnKey || (key() !== drawnKey && !editing && !inForm)) draw(); else drawTables();
         }).catch(function (err) {
             if (err.status === 401) { sessionStorage.removeItem('authToken'); toPortal(); }
             else if (err.status === 403) notInstructor('Only the instructor can open the quiz board.');
@@ -118,7 +120,13 @@
             }).join('') + '</tbody></table></div>';
     }
 
+    function key() {
+        return data.quests.map(function (x) { var s = x.schedule; return [x.id, s.opens_at, s.closes_at, s.late_until, T.state(s)].join('|'); }).join();
+    }
     function draw() {
+        var shown = {};   // which sections are open now, kept across the redraw
+        document.querySelectorAll('[data-room] details').forEach(function (d) { shown[d.closest('[data-room]').getAttribute('data-room') + d.getAttribute('data-sec')] = d.open; });
+        drawnKey = key();
         $('errors').classList.toggle('hidden', !data.errors.length);
         $('errors').textContent = data.errors.length ? 'Quiz files that did not load: ' + data.errors.join('; ') : '';
         if (!data.quests.length) {
@@ -130,8 +138,8 @@
                 '<div class="room-head"><h3>' + esc(x.title) + ' <span class="muted">· ' + esc(x.lecture) + '</span></h3>' +
                 '<a class="btn btn-tool" href="' + esc(x.page) + '?room=' + esc(x.id) + qs().replace('?', '&') + '" target="_blank" rel="noopener">open the room page ↗</a></div>' +
                 '<div class="qr-top" data-head>' + headHtml(x) + '</div>' + formHtml(x) +
-                '<details open><summary>Students</summary><div data-students style="margin-top:10px">' + studentsHtml(x) + '</div></details>' +
-                '<details><summary>Puzzles</summary><div data-puzzles style="margin-top:10px">' + puzzlesHtml(x) + '</div></details></section>';
+                '<details data-sec="s"' + (shown[x.id + 's'] === false ? '' : ' open') + '><summary>Students</summary><div data-students style="margin-top:10px">' + studentsHtml(x) + '</div></details>' +
+                '<details data-sec="p"' + (shown[x.id + 'p'] ? ' open' : '') + '><summary>Puzzles</summary><div data-puzzles style="margin-top:10px">' + puzzlesHtml(x) + '</div></details></section>';
         }).join('');
         lastState = data.quests.map(function (x) { return T.state(x.schedule); }).join();
         wire();

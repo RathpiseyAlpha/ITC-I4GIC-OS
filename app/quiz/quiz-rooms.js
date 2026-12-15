@@ -52,7 +52,7 @@
                 return;
             }
             if (err.status === 403) { sessionStorage.removeItem('authToken'); toPortal(); return; }
-            if (!data) screen('<p class="err">error: ' + esc(err.message) + '</p><p class="muted"># this page tries again in 15 seconds.</p>');
+            if (!data) screen('<p class="err">error: ' + esc(err.message) + '</p><p class="muted"># this page tries again in 30 seconds.</p>');
         });
     }
 
