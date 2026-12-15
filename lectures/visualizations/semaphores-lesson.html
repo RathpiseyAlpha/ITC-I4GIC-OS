@@ -60,6 +60,7 @@
   .t-zok{border-style:dashed!important;border-color:var(--ok)!important;background:color-mix(in srgb,var(--ok) 5%,transparent)}
   .t-done{border-color:var(--s6)!important;background:var(--s4);color:var(--muted)}
   .t-rail{background:var(--s6);border:0!important;border-radius:2px!important}
+  .t-fillbase{background:var(--s4);border:0!important;padding:0!important;border-radius:9px} .t-fillmut{background:var(--s6);border:0!important;padding:0!important;border-radius:9px} .t-fillbad{background:var(--bad);border:0!important;padding:0!important;border-radius:9px}
   .bx{border:2px solid var(--border);border-radius:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:8px 12px;text-align:center}
   .bx.top{justify-content:flex-start;padding-top:14px}
   .bx .tt{font-size:24px;font-weight:700;line-height:1.15}
@@ -140,7 +141,7 @@
 <body>
 <header>
   <a class="back" href="index.html">&larr; All visualizations</a>
-  <div><h1>Semaphores — Teaching mode</h1><div class="sub">An animated walk-through from the idea to the deadlock. Click the picture or press → to go on; Space plays it like a video.</div></div>
+  <div><h1>Semaphores — Teaching mode</h1><div class="sub">An animated walk-through: where we left off, why it matters, the idea, real examples, and the deadlock. Click the picture or press → to go on; Space plays it like a video.</div></div>
 </header>
 <div id="player">
   <div id="viewport">
@@ -289,15 +290,83 @@ const scene=(title,init,beats,view)=>SC.push({title,init,beats,view});
 const sub=s=>'<sub>'+s+'</sub>';
 const pos=(i,arr)=>arr[i];
 
+/* ---------- Opening: where we left off, why it matters, today's goals ---------- */
+ICON.proc='<svg viewBox="0 0 48 48"><circle cx="9" cy="24" r="7" fill="var(--pa)"/><rect x="19" y="17" width="10" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2.5"/><circle cx="39" cy="24" r="7" fill="var(--pb)"/></svg>';
+ICON.thread='<svg viewBox="0 0 48 48"><rect x="5" y="6" width="38" height="36" rx="6" fill="none" stroke="currentColor" stroke-width="3"/><path d="M15 13 Q19 24 15 35 M24 13 Q28 24 24 35 M33 13 Q37 24 33 35" fill="none" stroke="var(--pa)" stroke-width="3" stroke-linecap="round"/></svg>';
+ICON.sem='<svg viewBox="0 0 48 48"><path d="M9 8 H39 V30 Q39 42 24 42 Q9 42 9 30 Z" fill="none" stroke="var(--accent)" stroke-width="3"/><circle cx="18" cy="30" r="5" fill="var(--lockc)"/><circle cx="30" cy="30" r="5" fill="var(--lockc)"/></svg>';
+const TOP=(t,h)=>'<span style="display:block;font:700 14px var(--sans);letter-spacing:.12em;color:var(--accent);margin-bottom:6px">'+t+'</span>'+h;
+
+scene('Where we left off', ()=>({s:0,n:0,q:0,today:false}), [
+  {cap:'Today: how cooperating processes and threads stay in step.', more:'Topic 7, Synchronization I. First: where we are, why it matters, and what you will be able to do.', do:[m=>{}]},
+  {cap:'Where we left off: processes share data, threads share even more, and races appear.', more:'Topic 3: a producer and a consumer share a buffer. Topic 4: many threads in one process. Topic 6: the race, and the mutex lock.', dt:800,
+   do:[m=>{m.s=1;m.n=1}, m=>{m.n=2}, m=>{m.n=3}]},
+  {cap:'A mutex lock answers one question: <b>is it free?</b> Real programs ask two more.', more:'“Has the data arrived yet?” is about order. “How many are left?” is about counting. A lock can answer neither.', dt:700,
+   do:[m=>{m.q=1}, m=>{m.q=2}, m=>{m.q=3}]},
+  {cap:'Today: the <b class="kacc">semaphore</b>, one tool that answers all three questions.', do:[m=>{m.today=true}]}
+], m=>{
+  if(m.s===0) return [txt('t1',140,200,1000,'Semaphores',{size:104,serif:1,align:'center'}), txt('t2',140,340,1000,'How cooperating processes stay in step',{size:34,color:'muted',align:'center'}),
+                      txt('t3',140,400,1000,'Operating Systems · Topic 7: Synchronization I',{size:22,color:'acc',align:'center',weight:700})];
+  const ST=[['TOPIC 3','Processes','A producer and a consumer share a bounded buffer. We left it unprotected.','proc'],
+            ['TOPIC 4','Threads','Many threads in one process share all of its memory, on many cores.','thread'],
+            ['TOPIC 6','Critical section','Races, and the mutex lock: acquire() … release().','lock']];
+  const v=[];
+  ST.forEach(([a,b,c,ic],i)=>{ if(i>=m.n) return;
+    v.push(box('st'+i,50+i*310,92,250,270,{title:TOP(a,b),sub:c,icon:ic,top:1,tone:i===2&&m.q?'hot':'plain'}));
+    if(i) v.push(arr('sa'+i,[[50+i*310-56,227],[50+i*310-6,227]],{c:'muted'})); });
+  const Q=[['Is it free?','a mutex lock can say',true],['Has the data arrived yet?','order: a lock cannot say',false],['How many are left?','counting: a lock cannot say',false]];
+  Q.forEach(([t,s,ok],i)=>{ if(i<m.q) v.push(box('q'+i,50+i*310,392,250,150,{title:t,sub:m.today?'a semaphore can':s,tone:m.today||ok?'ok':'bad'})); });
+  if(m.today) v.push(box('today',980,92,250,450,{title:TOP('TODAY · TOPIC 7','Semaphores'),sub:'one integer, two operations: wait() and signal()',icon:'sem',top:1,tone:'hot'}),
+                     arr('ta',[[920,300],[976,300]],{c:'acc'}), arr('tb',[[302,467],[358,467]],{c:'muted',head:false}), arr('tc',[[612,467],[668,467]],{c:'muted',head:false}), arr('td',[[922,467],[976,467]],{c:'acc'}));
+  return v;
+});
+
+scene('Why it matters', ()=>({s:0,n:0}), [
+  {cap:'Synchronization is everywhere software does more than one thing at a time.', more:'Each of these uses a pattern from today: a buffer between a producer and a consumer, a pool of K, an order, or a lock.', dt:450,
+   do:[1,2,3,4,5,6].map(n=>m=>{m.n=n})},
+  {cap:'When synchronization is wrong, the bug is rare, hard to reproduce, and expensive.', more:'It hides during testing and appears under load, on a slow device, or once in a million runs.', dt:600,
+   do:[m=>{m.s=1;m.n=1}, m=>{m.n=2}, m=>{m.n=3}]},
+  {cap:'Every language ships these tools. Learn the idea once, use it everywhere.', more:'“Is this thread-safe?” is a standard question in code reviews and in job interviews.', dt:450,
+   do:[m=>{m.s=2;m.n=1}, m=>{m.n=2}, m=>{m.n=3}, m=>{m.n=4}]}
+], m=>{
+  if(m.s===0){ const W=[['Web servers','One thread accepts requests into a queue; worker threads take them out.','buffer'],
+      ['Databases','A pool of K connections, a lock on each row, deadlock detection.','pool · lock'],
+      ['Kernels and drivers','A driver sleeps until the device signals that the data is ready.','order'],
+      ['Video and audio players','The decoder fills a buffer of frames; the screen drains it.','buffer'],
+      ['Apps and games','Draw the frame only after every worker thread has finished its part.','order'],
+      ['Payments and shops','Two buyers, one last item: protect it, or lose money.','lock']];
+    return W.slice(0,m.n).map(([t,s,p],i)=>box('w'+i,60+(i%3)*400,92+Math.floor(i/3)*242,370,222,{title:t,sub:s+'<br><b style="color:var(--accent)">pattern: '+p+'</b>',top:1})); }
+  if(m.s===1){ const I=[['Mars Pathfinder, 1997','A low-priority task held a lock that a high-priority task needed. The lander kept resetting itself until engineers switched on priority inheritance, from Earth.'],
+      ['North American blackout, 2003','A race condition in the alarm software stalled the alarms, so operators did not see the grid failing in time.'],
+      ['Every day','Lost updates in a database, an app that freezes, a test that fails once in a thousand runs and never in the debugger.']];
+    return I.slice(0,m.n).map(([t,s],i)=>box('i'+i,60+i*400,130,370,300,{title:'<span style="color:var(--bad)">'+t+'</span>',sub:'<span style="font-size:19px;line-height:1.45">'+s+'</span>',top:1,left:1})); }
+  const L=[['C · POSIX','sem_wait(&amp;s);<br>sem_post(&amp;s);'],['JAVA','s.acquire();<br>s.release();'],['PYTHON','s.acquire()<br>s.release()'],['GO','make(chan Job, 10)<br><span style="font:500 15px var(--sans)">a buffered channel</span>']];
+  const v=L.slice(0,m.n).map(([t,c],i)=>box('l'+i,60+i*300,130,280,200,{title:TOP(t,'<span style="font:600 20px/1.5 var(--mono)">'+c+'</span>'),top:1}));
+  if(m.n>=4) v.push(pill('lp',330,400,'“Is this thread-safe?”: asked in every code review',{tone:'pb'}));
+  return v;
+});
+
+const GOALS=[['Explain why cooperating processes need synchronization','the two hand-off rules'],['Define a semaphore, and say what its value means','wait() and signal()'],
+  ['Use a semaphore to force an order, to share a pool, and as a lock','three patterns'],['Solve the bounded-buffer problem with semaphores','chars, space and lock'],['Recognise a deadlock and prevent it','take resources in one order']];
+function chaptersFor(k){ const a=SC.map((s,i)=>(s.obj||[]).includes(k)?i+1:0).filter(Boolean); const parts=[]; let st=null, pv=null;
+  a.forEach(n=>{ if(st===null){ st=n; pv=n; } else if(n===pv+1) pv=n; else { parts.push(st===pv?''+st:st+'–'+pv); st=n; pv=n; } });
+  if(st!==null) parts.push(st===pv?''+st:st+'–'+pv); return (a.length>1?'Ch ':'Ch ')+parts.join(', '); }
+scene("Today's goals", ()=>({s:0,n:0}), [
+  {cap:'By the end of this lesson you will be able to do five things.', more:'Each chapter shows at the top which goal it serves. The last chapter checks all five.', dt:500, do:[1,2,3,4,5].map(n=>m=>{m.n=n})},
+  {cap:'Go at your own pace: step, go back, or let it play.', more:'The same keys work at home. Key points shows one line per step; Full adds the detail.', do:[m=>{m.s=1}]}
+], m=>{
+  if(m.s===1){ const K=[['→ / click','next step'],['←','back'],['Space','play like a video'],['Key points','less or more text'],['F','full screen']];
+    return K.map(([k,d],i)=>box('k'+i,60+i*236,200,216,180,{title:'<span style="font:800 26px var(--mono)">'+k+'</span>',sub:d})); }
+  const v=[]; GOALS.slice(0,m.n).forEach(([t,s],i)=>{ const y=92+i*96;
+    v.push(circ('gn'+i,110,y+40,34,''+(i+1),{tone:'hot',fs:28}), box('g'+i,170,y,800,80,{title:t,sub:s,left:1}), pill('gc'+i,1000,y+18,chaptersFor(i+1))); });
+  return v;
+});
+
 /* ---------- 1. Processes that work together ---------- */
 scene('Processes that work together', ()=>({s:0}), [
-  {cap:'Many programs are several processes working on one job.', more:'This lesson follows one story: two processes share data, things go wrong, and one small tool puts them right.', do:[m=>m.s=0]},
-  {cap:'A <b class="kpa">producer</b> makes items. A <b class="kpb">consumer</b> uses them.', more:'A compiler feeding an assembler, the front end and the back end of an app, a shell pipeline such as <code>ls | sort</code>.', do:[m=>m.s=1]},
+  {cap:'The story starts with two processes. A <b class="kpa">producer</b> makes items. A <b class="kpb">consumer</b> uses them.', more:'A compiler feeding an assembler, the front end and the back end of an app, a shell pipeline such as <code>ls | sort</code>.', do:[m=>m.s=1]},
   {cap:'They hand the items over through <b class="kacc">shared memory</b>.', more:'The producer writes into a buffer and the consumer reads from it. Both see the same bytes.', do:[m=>m.s=2]},
   {cap:'But the <b>scheduler</b> decides who runs, and for how long.', more:'Neither process knows how fast the other is. Any order of their steps can happen, so the code must be right for every order.', do:[m=>m.s=3]}
 ], m=>{
-  if(m.s===0) return [txt('t1',140,210,1000,'Semaphores',{size:104,serif:1,align:'center'}), txt('t2',140,350,1000,'How cooperating processes stay in step',{size:34,color:'muted',align:'center'}),
-                      txt('t3',140,410,1000,'Operating Systems · Week 9',{size:22,color:'acc',align:'center',weight:700})];
   const v=[circ('P',250,330,92,'P',{sub:'producer',tone:'pa'}), circ('C',1030,330,92,'C',{sub:'consumer',tone:'pb'})];
   if(m.s===1) v.push(arr('pc',[[350,330],[925,330]],{c:'acc'}), txt('pcl',540,282,200,'items',{align:'center',color:'acc',weight:700}));
   if(m.s>=2) v.push(box('mem',520,268,240,124,{title:'shared memory',sub:'buf[ ]',tone:'hot'}), arr('w',[[348,330],[512,330]],{c:'pa'}), arr('r',[[768,330],[932,330]],{c:'pb'}),
@@ -583,18 +652,122 @@ scene('The dark side: deadlock', ()=>({mode:'x',h:{},w:{},bal:{'7310':500,'8420'
    do:[m=>Object.assign(m,{mode:'x',fix:true,dead:false,h:{},w:{},code:true}), m=>{m.h['7310']='T1'}, m=>{m.h['8420']='T1';m.t1='both';m.w.T2='7310'}]}
 ], m=>m.mode==='d'?dineView(m):xferView(m));
 
-/* ---------- 12. Summary ---------- */
-scene('What to remember', ()=>({links:false}), [
+/* ---------- Summary ---------- */
+scene('What to remember', ()=>({s:0,n:0}), [
   {cap:'One integer, two atomic operations. The starting value tells you the job.', do:[m=>{}]},
-  {cap:'Now try it yourself: on each page you are the scheduler.', more:'Semaphore patterns has every example from this lesson; producer–consumer and dining philosophers go deeper.', do:[m=>m.links=true]}
+  {cap:'Check yourself: one question for each goal.', more:'If one is hard, go back to its chapter: the numbers are on the right.', dt:450, do:[1,2,3,4,5].map(n=>m=>{m.s=1;m.n=n})},
+  {cap:'Next: the classical problems in full, then deadlock in depth.', more:'Topic 8 solves the bounded-buffer, readers–writers and dining-philosophers problems with the POSIX and Java tools. Topic 9 is about deadlock.', do:[m=>{m.s=2}]},
+  {cap:'Now try it yourself: on each page you are the scheduler.', more:'Semaphore patterns has every example from this lesson; producer–consumer and dining philosophers go deeper.', do:[m=>{m.s=3}]}
 ], m=>{
+  if(m.s===1){ const Q=['Why must a consumer sometimes wait, and for what?','S = 0 and a process calls wait(S). What happens to it?','Which starting value forces an order? Lets K in at once? Makes a lock?',
+      'Which semaphore stops the producer when the buffer is full, and which stops the consumer when it is empty?','Two transfers lock two accounts in opposite order. What goes wrong, and what is the fix?'];
+    const v=[]; Q.slice(0,m.n).forEach((q,i)=>{ const y=92+i*96; v.push(circ('cn'+i,110,y+40,34,''+(i+1),{tone:'ok',fs:28}), box('cq'+i,170,y,800,80,{title:q,left:1,fs:21}), pill('cc'+i,1000,y+18,chaptersFor(i+1))); }); return v; }
+  if(m.s===2) return [box('nw0',80,170,300,220,{title:TOP('TODAY','Topic 7'),sub:'semaphores: count, order, protect',tone:'ok'}), arr('na',[[384,280],[466,280]],{c:'acc'}),
+      box('nw1',470,170,330,220,{title:TOP('NEXT','Topic 8'),sub:'bounded buffer, readers–writers and dining philosophers in full; POSIX and Java tools',tone:'hot'}), arr('nb',[[804,280],[886,280]],{c:'acc'}),
+      box('nw2',890,170,310,220,{title:TOP('THEN','Topic 9'),sub:'deadlock: conditions, graphs, avoidance and detection'})];
   const C4=[['S = 0','order','wait until another process signals'],['S = K','a pool','at most K inside at once'],['S = 1','a lock','one at a time: mutual exclusion'],['many locks','one global order','take them lowest first: no deadlock']];
-  const v=C4.map(([a,b,c],i)=>box('k'+i,70+i*290,110,270,250,{title:'<span style="font:800 40px var(--mono);color:var(--accent)">'+a+'</span>',sub:'<b style="font-size:24px;color:var(--ink)">'+b+'</b><br>'+c,tone:i===3?'lock':'plain'}));
-  if(m.links) v.push(link('l1',90,410,340,110,'semaphore-patterns.html','Semaphore patterns ↗','count, order, protect, deadlock'),
-                     link('l2',470,410,340,110,'producer-consumer.html','Producer / consumer ↗','the buffer, one semaphore at a time'),
-                     link('l3',850,410,340,110,'dining-philosophers.html','Dining philosophers ↗','deadlock and three fixes'));
+  const v=C4.map(([a,b,c],i)=>box('k'+i,70+i*290,100,270,250,{title:'<span style="font:800 40px var(--mono);color:var(--accent)">'+a+'</span>',sub:'<b style="font-size:24px;color:var(--ink)">'+b+'</b><br>'+c,tone:i===3?'lock':'plain'}));
+  if(m.s===3) v.push(link('l1',90,400,340,110,'semaphore-patterns.html','Semaphore patterns ↗','count, order, protect, deadlock'),
+                     link('l2',470,400,340,110,'producer-consumer.html','Producer / consumer ↗','the buffer, one semaphore at a time'),
+                     link('l3',850,400,340,110,'dining-philosophers.html','Dining philosophers ↗','deadlock and three fixes'));
   return v;
 });
+
+/* ---------- Which goal each chapter serves, and an "In practice" example at the end of each concept ---------- */
+const OBJ={'Processes that work together':[1],'Two rules for a correct hand-off':[1],'What goes wrong without them':[1],'A buffer gives slack':[1],'The semaphore':[2],
+  'Pattern 1: force an order':[3],'Pattern 2: a pool of K':[3],'Enforce the rules on the buffer':[4],'A new problem: two at once':[3],'Pattern 3: one at a time':[3,4],'The dark side: deadlock':[5]};
+const lane=(k,y,label,c)=>[txt(k+'l',60,y+16,190,label,{color:c,weight:800,size:22}), box(k+'r',250,y+30,980,4,{tone:'rail'})];
+const EX={
+ 'Processes that work together':{title:'A shell pipeline',
+  cap:'A shell pipeline is a chain of producers and consumers.',
+  more:'On Linux each pipe holds 64 KiB by default. If grep is slower than cat, cat sleeps when the pipe is full; if cat is slower, grep sleeps when it is empty.',
+  view:()=>[code('sh',240,120,800,['$ cat access.log | grep " 404 " | wc -l'],{head:'terminal'}),
+    box('e1',60,290,230,110,{title:'cat',sub:'reads the log',tone:'pa',mono:1}), box('e2',340,290,170,110,{title:'pipe',sub:'64 KiB buffer',tone:'lock'}),
+    box('e3',560,290,230,110,{title:'grep',sub:'keeps 404 lines',tone:'pb',mono:1}), box('e4',840,290,170,110,{title:'pipe',sub:'64 KiB buffer',tone:'lock'}),
+    box('e5',1060,290,170,110,{title:'wc -l',sub:'counts them',tone:'pa',mono:1}),
+    arr('x1',[[292,345],[336,345]],{c:'acc'}), arr('x2',[[512,345],[556,345]],{c:'acc'}), arr('x3',[[792,345],[836,345]],{c:'acc'}), arr('x4',[[1012,345],[1056,345]],{c:'acc'}),
+    txt('en',60,440,1160,'Three processes, two kernel buffers. A full pipe puts the writer to sleep; an empty one puts the reader to sleep.',{size:22,color:'muted',align:'center'})]},
+ 'Two rules for a correct hand-off':{title:'Streaming a video',
+  cap:'A video player streams the film as short segments, a few seconds each.',
+  more:'Rule 1: it cannot show a segment that has not arrived, so it shows a spinner. Rule 2: the downloader must not drop a segment the player has not shown yet.',
+  view:()=>{ const v=[]; for(let i=0;i<10;i++){ const st=i<3?'done':i<6?'full':'plain'; v.push(slot('g'+i,140+i*100,200,88,70,i<3?'✓':i<6?'▶':'',{tone:st,idx:i+1})); }
+    v.push(txt('pl',440,152,88,'player ▼',{align:'center',color:'pb',weight:800,size:18}), txt('dl',740,300,88,'download ▲',{align:'center',color:'pa',weight:800,size:18}),
+      txt('k1',140,330,300,'shown',{color:'muted',size:18,align:'center'}), txt('k2',440,330,300,'downloaded, waiting',{color:'muted',size:18,align:'center'}),
+      pill('r1',140,400,'Rule 1: segment 7 cannot be shown before it is downloaded'), pill('r2',140,470,'Rule 2: segment 4 cannot be dropped before it is shown',{tone:'pb'}));
+    return v; }},
+ 'What goes wrong without them':{title:'A crash at start-up',
+  cap:'An app draws its first screen before the loader thread has read the settings.',
+  more:'Rule 1 broken: data used before it is ready. On a fast laptop the loader usually wins; on a slow phone the app crashes now and then.',
+  view:()=>[...lane('a',150,'Loader thread','pa'), ...lane('b',300,'Main thread','pb'),
+    box('a1',260,150,180,64,{title:'open file',tone:'pa'}), box('a2',450,150,360,64,{title:'parse the settings …',tone:'pa'}), box('a3',820,150,200,64,{title:'config ready',tone:'ok'}),
+    box('b1',260,300,180,64,{title:'start',tone:'pb'}), box('b2',450,300,340,64,{title:'draw: read config.theme',tone:'bad',mono:1}),
+    pill('bp',300,430,'✗ config is still empty: the app crashes',{tone:'bad'}), txt('bt',60,500,1160,'It passes every test on a fast machine, and fails for users.',{size:22,color:'muted',align:'center'})]},
+ 'A buffer gives slack':{title:'The buffer you see every day',
+  cap:'The grey bar ahead of the red one in a video player is this buffer.',
+  more:'Between services it is a message queue: the order service keeps placing messages, and the email service sends them when it can.',
+  view:()=>[box('vb',140,170,1000,18,{tone:'fillbase'}), box('vg',140,170,640,18,{tone:'fillmut'}), box('vr',140,170,380,18,{tone:'fillbad'}),
+    txt('vl1',300,206,440,'played: the consumer is here',{color:'bad',weight:700,size:20}), txt('vl2',650,130,440,'buffered: the producer ran ahead',{color:'muted',weight:700,size:20}),
+    box('q1',100,330,240,110,{title:'Order service',sub:'producer',tone:'pa'}),
+    ...[0,1,2,3].map(i=>slot('qs'+i,420+i*100,345,84,80,i<3?'msg':'',{tone:i<3?'full':'plain'})),
+    box('q2',900,330,260,110,{title:'Email service',sub:'consumer',tone:'pb'}), arr('qa',[[344,385],[414,385]],{c:'pa'}), arr('qb',[[824,385],[894,385]],{c:'pb'}),
+    txt('qt',420,440,400,'a message queue',{align:'center',color:'muted',size:20})]},
+ 'The semaphore':{title:'The same two operations, in real APIs',
+  cap:'Every system gives you this exact tool. Only the names change.',
+  more:'wait() is also called P(), down() or acquire(); signal() is also V(), up(), post() or release().',
+  view:()=>[code('c1',60,120,370,['sem_t s;','sem_init(&amp;s, 0, 2);','sem_wait(&amp;s);  // wait','sem_post(&amp;s);  // signal'],{head:'C · POSIX',mark:['','','hot','hot']}),
+    code('c2',455,120,370,['Semaphore s =','    new Semaphore(2);','s.acquire(); // wait','s.release(); // signal'],{head:'Java',mark:['','','hot','hot']}),
+    code('c3',850,120,370,['s = threading.Semaphore(2)','s.acquire()  # wait','s.release()  # signal'],{head:'Python',mark:['','hot','hot']}),
+    txt('ct',60,400,1160,'The Linux kernel calls them down() and up(); Dijkstra called them P() and V().',{size:22,color:'muted',align:'center'})]},
+ 'Pattern 1: force an order':{title:'A server that waits for its configuration',
+  cap:'A server must not accept requests before its configuration is loaded.',
+  more:'ready starts at 0. The loader signals when it is done; the server waits before it listens. Whichever thread runs first, the order holds.',
+  view:()=>[code('l',100,130,460,['load_config();','sem_post(&amp;ready);'],{head:'loader thread',mark:['','hot']}),
+    code('s',720,130,460,['sem_wait(&amp;ready);','listen(8080);','serve requests …'],{head:'server thread',mark:['hot','','']}),
+    arr('o',[[562,207],[716,178]],{c:'acc',curve:'h'}), sem('rd',560,290,'ready',0,{w:160,sub:'starts at 0'}),
+    txt('ot',60,420,1160,'Built-in versions of the same idea: thread.join(), await in JavaScript and Python, CountDownLatch in Java.',{size:22,color:'muted',align:'center'})]},
+ 'Pattern 2: a pool of K':{title:'A database connection pool',
+  cap:'A database connection pool: however many requests arrive, at most 10 connections are open.',
+  more:'The pool is a counting semaphore set to 10; the 11th request waits. Download managers cap parallel downloads the same way.',
+  view:()=>[box('rq',60,140,230,230,{title:'web requests',sub:'50 at the same moment',tone:'pa'}),
+    ...[...Array(10)].map((_,i)=>slot('cn'+i,390+(i%5)*84,150+Math.floor(i/5)*84,72,72,'●',{tone:'full'})),
+    txt('cl',390,320,420,'10 connections, all in use',{align:'center',color:'muted',size:18}),
+    box('db',930,140,270,230,{title:'database',sub:'serves at most 10 connections',tone:'hot'}),
+    arr('ra',[[294,255],[384,255]],{c:'pa'}), arr('rb',[[810,255],[924,255]],{c:'acc'}),
+    pill('wt',60,410,'request 11 sleeps until a connection is free',{tone:'bad'}),
+    code('py',640,410,560,['pool = threading.Semaphore(10)','with pool:          # wait … signal','    run_query()'],{mark:['hot','hot','']})]},
+ 'Enforce the rules on the buffer':{title:'Bounded buffers you can use today',
+  cap:'Go channels and Java blocking queues are this bounded buffer, ready-made.',
+  more:'Use them instead of writing your own. Now you know what they do inside, and why they block.',
+  view:()=>[code('go',60,120,560,['jobs := make(chan Job, 4)','jobs &lt;- j    // waits while full','j := &lt;-jobs  // waits while empty'],{head:'Go · a buffered channel',mark:['','lock','lock']}),
+    code('jv',660,120,560,['q = new ArrayBlockingQueue&lt;Job&gt;(4);','q.put(j);     // waits while full','j = q.take(); // waits while empty'],{head:'Java · a blocking queue',mark:['','lock','lock']}),
+    pill('m1',120,330,'waits while full  =  wait(space)',{tone:'lock'}), pill('m2',700,330,'waits while empty  =  wait(chars)',{tone:'lock'}),
+    txt('mt',60,420,1160,'Inside each one: a ring buffer, in and out, and the same two counts we just built.',{size:22,color:'muted',align:'center'})]},
+ 'A new problem: two at once':{title:'The last concert seat',
+  cap:'Two fans buy the last concert seat at the same moment. Both get a ticket.',
+  more:'Two web servers run the same check-then-sell code on one database row. Each request is correct on its own; the interleaving is not.',
+  view:()=>{ const X=i=>280+i*155, v=[...lane('a',120,'Request A','pa'), ...lane('b',220,'Request B','pb'), txt('sl',60,336,190,'seats_left',{color:'acc',weight:800,size:22})];
+    [['reads 1',0],['1 &gt; 0: sell',2],['writes 0',4]].forEach(([t,i],k)=>v.push(box('ra'+k,X(i),120,145,64,{title:t,tone:i===4?'bad':'pa',fs:20})));
+    [['reads 1',1],['1 &gt; 0: sell',3],['writes 0',5]].forEach(([t,i],k)=>v.push(box('rb'+k,X(i),220,145,64,{title:t,tone:i===5?'bad':'pb',fs:20})));
+    [1,1,1,1,0,0].forEach((n,i)=>v.push(slot('sv'+i,X(i)+36,320,72,64,''+n,{tone:'full'})));
+    v.push(pill('rp',330,440,'✗ two tickets sold for one seat',{tone:'bad'})); return v; }},
+ 'Pattern 3: one at a time':{title:'The same lock in your language, and in the database',
+  cap:'The same lock in every language, and inside the database itself.',
+  more:'SELECT … FOR UPDATE locks the row until COMMIT: the second buyer waits, then reads 0 seats.',
+  view:()=>[code('j',60,120,370,['synchronized (show) {','  if (seats &gt; 0)','    seats--;','}'],{head:'Java',mark:['lock','','','lock']}),
+    code('p',455,120,370,['with lock:','  if seats &gt; 0:','    seats -= 1'],{head:'Python',mark:['lock','','']}),
+    code('q',850,120,370,['BEGIN;','SELECT seats FROM shows','  WHERE id = 7 FOR UPDATE;','UPDATE shows SET …;','COMMIT;'],{head:'SQL',mark:['','lock','lock','','lock']}),
+    txt('qt',60,430,1160,'Each one turns check-then-sell into a critical section: one buyer at a time.',{size:22,color:'muted',align:'center'})]},
+ 'The dark side: deadlock':{title:'A deadlock in a database',
+  cap:'Two database transactions update the same two rows in opposite order.',
+  more:'PostgreSQL and MySQL detect the cycle and abort one transaction with a deadlock error. The cure is the one you just saw: always touch rows in the same order.',
+  view:()=>[code('t1',60,110,540,['BEGIN;','UPDATE accounts … WHERE id = 7310;','UPDATE accounts … WHERE id = 8420;'],{head:'transaction 1',cc:'pa',mark:['','','bad']}),
+    code('t2',680,110,540,['BEGIN;','UPDATE accounts … WHERE id = 8420;','UPDATE accounts … WHERE id = 7310;'],{head:'transaction 2',cc:'pb',mark:['','','bad']}),
+    box('er',180,290,920,90,{title:'ERROR:  deadlock detected',sub:'the database aborts one transaction; the application must retry it',tone:'bad',mono:1}),
+    pill('fx',300,420,'✓ fix: update rows in one order, for example by id',{tone:'ok'})]}
+};
+for(const sc of SC){ sc.obj=OBJ[sc.title]||null; const ex=EX[sc.title]; if(!ex) continue;
+  sc.beats.push({cap:ex.cap, more:ex.more, ex:true, do:[m=>{m.__ex=true}]});
+  const base=sc.view; sc.view=m=>m.__ex?[txt('exh',36,56,1200,'<span style="color:var(--accent);letter-spacing:.08em">IN PRACTICE</span> · '+ex.title,{size:28,weight:800}), ...ex.view()]:base(m); }
 
 /* ======================================================================================
    PLAYER
@@ -604,7 +777,7 @@ const steps=b=>(Array.isArray(b.do)?b.do:[b.do]).filter(f=>typeof f==='function'
 function paint(){ draw(SC[S].view(M)); }
 function caption(){
   const sc=SC[S], bt=sc.beats[B];
-  $('kick').textContent='Chapter '+(S+1)+' · '+sc.title;
+  $('kick').textContent='Chapter '+(S+1)+' · '+sc.title+(bt.ex?' · in practice':sc.obj?' · goal '+sc.obj.join(' and '):'');
   $('capText').innerHTML=bt.cap; $('capMore').innerHTML=bt.more||'';
   $('dots').innerHTML=sc.beats.map((x,i)=>'<i class="'+(i===B?'on':i<B?'past':'')+'"></i>').join('');
   const total=SC.reduce((a,s)=>a+s.beats.length,0), done=SC.slice(0,S).reduce((a,s)=>a+s.beats.length,0)+B+1;
