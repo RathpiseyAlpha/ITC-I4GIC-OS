@@ -116,6 +116,42 @@
             }).join('') + '</tbody></table></div><p class="hint">Each level shows try / solve stars (0 to 3). ' +
             x.levels.map(function (l, i) { return 'L' + (i + 1) + ' ' + esc(l.title); }).join(', ') + '.</p>';
     }
+    // ── Live: like the practice board's, one row per student seen in this room in the last hour ──
+    function ago(ts) {
+        if (!ts) return '';
+        var s = Math.max(0, Math.round(T.now() - ts));
+        return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + ' min ago' : T.when(ts);
+    }
+    function puzzleName(x, id) {
+        if (!id) return '';
+        var m = id.replace('quest-' + x.id + '-', '').match(/^(.*)-(try|solve)$/);
+        if (!m) return id;
+        var li = x.levels.map(function (l) { return l.id; }).indexOf(m[1]);
+        return li < 0 ? id : 'L' + (li + 1) + ' ' + x.levels[li].title + ' · ' + m[2];
+    }
+    function viewUrl(x, sid, puzzle, at) {
+        return x.page + '?room=' + encodeURIComponent(x.id) + '&view=' + encodeURIComponent(sid) + (puzzle ? '&puzzle=' + encodeURIComponent(puzzle) : '') +
+            (at ? '&at=' + encodeURIComponent(at) : '') + qs().replace('?', '&');
+    }
+    function liveHtml(x) {
+        var rows = x.students.filter(function (s) { return s.recent || s.connected; }).sort(function (a, b) {
+            return (b.locked - a.locked) || (b.connected - a.connected) || (a.id < b.id ? -1 : 1); });
+        if (!rows.length) return '<p class="muted">Nobody has been in this room in the last hour.</p>';
+        return '<div class="tbl-wrap"><table class="tbl tbl-stack live"><thead><tr><th>Student</th><th>Room</th><th>Now on</th><th>Last check</th><th>Wait</th><th></th></tr></thead><tbody>' +
+            rows.map(function (s) {
+                var room = s.connected ? (s.locked ? '<span class="st-bad">locked</span>' : '<span class="st-ok">in</span>')
+                    : '<span class="muted">' + (s.last_seen ? 'left ' + esc(ago(s.last_seen)) : 'away') + '</span>';
+                var on = s.at ? esc(puzzleName(x, s.at)) + (s.at_ts ? ' <span class="muted">' + esc(ago(s.at_ts)) + '</span>' : '') : '<span class="muted">·</span>';
+                var l = s.last, last = l ? (l.ok ? '<span class="st-ok">✓ right</span> <span style="color:var(--yellow)">' + '★'.repeat(l.stars || 0) + '</span>'
+                    : '<span class="st-bad">✗</span> ' + esc(l.msg)) + ' <span class="muted">' + esc(puzzleName(x, l.id)) + ', ' + esc(ago(l.ts)) + '</span>' : '<span class="muted">no check yet</span>';
+                var wait = s.locked ? (s.lock_wait && s.lock_left > 0 ? '<span class="st-partial">waiting ' + esc(T.left(s.lock_left)) + '</span>' : '<span class="st-partial">locked</span>') +
+                    ' <button class="btn btn-tool" type="button" data-unlock="' + esc(s.user) + '" data-who="' + esc(s.id) + '">end the wait</button>' : '<span class="muted">·</span>';
+                return '<tr><td class="wide nw"><b>' + esc(s.id) + '</b><br><span class="muted">' + esc(s.name) + '</span></td><td class="nw" data-label="Room">' + room + '</td>' +
+                    '<td data-label="Now on">' + on + '</td><td class="wide msg" data-label="Last check">' + last + '</td><td class="nw" data-label="Wait">' + wait + '</td>' +
+                    '<td class="wide acts-cell"><button class="btn btn-tool" type="button" data-view="' + esc(viewUrl(x, s.id, s.at || (l && l.id) || '')) + '" title="Their puzzle and their last answer, read-only">their screen ↗</button> ' +
+                    '<button class="linkbtn" type="button" data-ans="student" data-key="' + esc(s.id) + '" data-label="' + esc(s.id + ' ' + s.name) + '">answers ▸</button></td></tr>';
+            }).join('') + '</tbody></table></div><p class="hint">"Now on" is the puzzle the student has open. "End the wait" ends a full-screen wait at once (it is the same wait as in the practice room).</p>';
+    }
     function puzzlesHtml(x) {
         return '<div class="tbl-wrap"><table class="tbl tbl-stack"><thead><tr><th>Puzzle</th><th class="num">Started</th><th class="num">Solved</th><th class="num">Wrong checks (avg)</th><th class="num">Hints</th><th>Most common mistake</th></tr></thead><tbody>' +
             x.puzzles.map(function (p) {
@@ -144,6 +180,7 @@
                 '<div class="room-head"><h3>' + esc(x.title) + ' <span class="muted">· ' + esc(x.lecture) + '</span></h3>' +
                 '<a class="btn btn-tool" href="' + esc(x.page) + '?room=' + esc(x.id) + qs().replace('?', '&') + '" target="_blank" rel="noopener">open the room page ↗</a></div>' +
                 '<div class="qr-top" data-head>' + headHtml(x) + '</div>' + formHtml(x) +
+                '<details data-sec="l"' + (shown[x.id + 'l'] === false ? '' : ' open') + '><summary>Live</summary><div data-live style="margin-top:10px">' + liveHtml(x) + '</div></details>' +
                 '<details data-sec="s"' + (shown[x.id + 's'] === false ? '' : ' open') + '><summary>Students</summary><div data-students style="margin-top:10px">' + studentsHtml(x) + '</div></details>' +
                 '<details data-sec="p"' + (shown[x.id + 'p'] ? ' open' : '') + '><summary>Puzzles</summary><div data-puzzles style="margin-top:10px">' + puzzlesHtml(x) + '</div></details>' +
                 '<div class="answers hidden" data-answers aria-live="polite"></div></section>';
@@ -158,6 +195,7 @@
             var sec = document.querySelector('[data-room="' + x.id + '"]');
             if (!sec) return;
             sec.querySelector('[data-head]').innerHTML = headHtml(x);
+            sec.querySelector('[data-live]').innerHTML = liveHtml(x);
             sec.querySelector('[data-students]').innerHTML = studentsHtml(x);
             sec.querySelector('[data-puzzles]').innerHTML = puzzlesHtml(x);
         });
@@ -182,7 +220,9 @@
         var verdict = a.ok ? '<span class="st-ok">✓ right</span> <span style="color:var(--yellow)">' + '★'.repeat(a.stars || 0) + '</span>'
             : '<span class="st-bad">✗ wrong</span> <span class="muted">' + esc(a.msg) + '</span>';
         var tags = (a.attempt > 1 ? ' · new values #' + esc(a.attempt) : '') + (a.hint ? ' · 💡 hint used' : '') + (a.late ? ' · half XP' : '') + (n > 1 ? ' · ' + esc(n) + ' checks' : '');
-        return '<article class="ans-item' + (a.ok ? ' ok' : ' bad') + '"><div class="ans-head">' + who + ' <span class="muted">' + esc(T.when(a.ts)) + tags + '</span></div>' +
+        var x = data.quests.filter(function (q) { return a.id.indexOf('quest-' + q.id + '-') === 0; })[0];
+        var link = x ? ' <button class="linkbtn" type="button" data-view="' + esc(viewUrl(x, a.student, a.id, a.ts)) + '">their screen ↗</button>' : '';
+        return '<article class="ans-item' + (a.ok ? ' ok' : ' bad') + '"><div class="ans-head">' + who + ' <span class="muted">' + esc(T.when(a.ts)) + tags + '</span>' + link + '</div>' +
             '<div class="ans-verdict">' + verdict + '</div>' + ansBody(a.answer) + '</article>';
     }
     function earlierHtml(list, open) {   // runs.json's counts and reasons: every check, also those made before answers were stored
@@ -229,6 +269,19 @@
         if (sec && shownAns[sec.getAttribute('data-room')]) shownAns[sec.getAttribute('data-room')].earlierOpen = d.open;
     }, true);
     document.addEventListener('click', function (e) {
+        var v = e.target.closest && e.target.closest('[data-view]');
+        if (v) {   // not noopener: the new tab gets this tab's sign-in; a blocked pop-up opens it here instead
+            if (!window.open(v.getAttribute('data-view'), '_blank')) location.href = v.getAttribute('data-view');
+            return;
+        }
+        var u = e.target.closest && e.target.closest('[data-unlock]');
+        if (u) {
+            u.disabled = true;
+            api('/api/admin/practice/unlock', { user: u.getAttribute('data-unlock') })
+                .then(function () { job('ok', 'The wait of ' + u.getAttribute('data-who') + ' ends within a few seconds.'); load(); })
+                .catch(function (err) { u.disabled = false; job('error', 'error: ' + err.message); });
+            return;
+        }
         var b = e.target.closest && e.target.closest('[data-ans], [data-ans-close]');
         if (!b) return;
         var sec = b.closest('[data-room]'), id = sec && sec.getAttribute('data-room');

@@ -34,7 +34,6 @@
  min: 1,
         hint: { text: 'The wait goes at the head of the arrow: right before A. Nothing has been signalled at the start.', p: 0, g: 0 } },
       { kind: 'program', title: 'Solve: ' + g[0] + ' before ' + g[1],
-        text: 'Goal: <b>' + g[0] + '</b> must finish before <b>' + g[1] + '</b> starts. Nothing else may be forced.',
         more: 'Use as few tiles as you can. The checker tries every order of the steps.',
         stage: { procs: two(), sems: [{ n: 'S' }], palette: ['S'], goal: { before: [g], allowAll: true } },
  min: 2,
@@ -112,12 +111,10 @@
         stage: spellStage(w[0]), sol: { tiles: [T(0, 4, 'signal', 'b'), T(1, 2, 'signal', 'c'), T(2, 1, 'wait', 'c')], init: { a: 1, b: 0, c: 0 } },
         schedule: ['P3', 'P2', 'P1', 'P1', 'P1', 'P1', 'P1', 'P1', 'P1', 'P2', 'P2', 'P2', 'P2', 'P3', 'P3', 'P2', 'P2', 'P2', 'P2', 'P3', 'P3'] },
       { kind: 'program', title: 'Try: ' + w[1],
-        text: 'Print <b>' + w[1] + '</b> exactly once. a and b are set and P2 already signals c. Two tiles and one value are missing.',
         more: 'After the word, every process must be asleep: nothing more may be printed.',
         stage: spellStage(w[1], [T(1, 2, 'signal', 'c')], { a: 1, b: 0 }), min: 2,
         hint: { text: 'P2 must run twice, so P1 signals b twice. P3 must wait for both of P2’s signals.', p: 0, g: 4 } },
       { kind: 'program', title: 'Solve: ' + w[2],
-        text: 'Print <b>' + w[2] + '</b> exactly once. Add the missing calls and the three starting values.',
         more: 'Semaphores cannot start below 0. Use as few tiles as you can.',
         stage: spellStage(w[2]), min: 3,
         hint: { text: 'Only P1 may start: a = 1. P1 wakes P2 twice; P2 signals c after each letter; P3 waits for c twice.', p: 2, g: 1 } }
@@ -140,11 +137,9 @@
         stage: { procs: raceProcs(ea, eb), sems: [], goal: { counter: e0 } }, sol: { tiles: [], init: {} },
         schedule: ['A', 'B', 'A', 'B', 'A', 'B'] },
       { kind: 'predict', title: 'Try: predict the counter',
-        text: 'counter = <b>' + c0 + '</b>. A adds <b>' + a + '</b>, B adds <b>' + b + '</b>. Drag the final value onto each order.',
         more: 'A1 and B1 read the counter (and add); A2 and B2 write it back.',
         start: c0, adds: { A: a, B: b }, orders, extra: [c0, c0 + a + b + 1] },
       { kind: 'program', title: 'Solve: keep both updates',
-        text: 'counter = <b>' + c0 + '</b>. Make it always end at <b>' + (c0 + a + b) + '</b>, and allow every order that gives it.',
         more: 'A’s three steps and B’s three steps must never overlap.',
         stage: { procs: raceProcs(a, b), sems: [{ n: 'L' }], palette: ['L'], goal: { counter: c0, final: { eq: c0 + a + b }, allowAll: true } },
  min: 4,
@@ -222,7 +217,17 @@
     { id: 'deadlock', title: 'Deadlock detective', tag: 'lock order', make: detective },
     { id: 'spooler', title: 'Two-page jobs', tag: 'boss · the buffer', make: boss }
   ];
-  function make(i, seed) { return LEVELS[i].make(rng((seed * 7919 + i * 104729) >>> 0)); }
+  /* The texts that carry a puzzle's own values, written from the stage itself: a puzzle from the course server has the
+     student's values, so its text must come from it, not from this page's own draw (QuestLevels.text). */
+  const TEXT = {
+    'arrow.2': st => 'Goal: <b>' + st.stage.goal.before[0][0] + '</b> must finish before <b>' + st.stage.goal.before[0][1] + '</b> starts. Nothing else may be forced.',
+    'spell.1': st => 'Print <b>' + st.stage.goal.word + '</b> exactly once. a and b are set and P2 already signals c. Two tiles and one value are missing.',
+    'spell.2': st => 'Print <b>' + st.stage.goal.word + '</b> exactly once. Add the missing calls and the three starting values.',
+    'race.1': st => 'counter = <b>' + st.start + '</b>. A adds <b>' + st.adds.A + '</b>, B adds <b>' + st.adds.B + '</b>. Drag the final value onto each order.',
+    'race.2': st => 'counter = <b>' + st.stage.goal.counter + '</b>. Make it always end at <b>' + st.stage.goal.final.eq + '</b>, and allow every order that gives it.'
+  };
+  function text(i, si, st) { const f = TEXT[LEVELS[i].id + '.' + si]; return f ? f(st) : st.text; }
+  function make(i, seed) { const out = LEVELS[i].make(rng((seed * 7919 + i * 104729) >>> 0)); out.forEach((st, si) => { st.text = text(i, si, st); }); return out; }
   /* The edit that a solution describes (tiles and starting values on top of the stage's own). */
   function solutionEdit(E, st) {
     const ed = E.emptyEdit(st.stage);
@@ -232,5 +237,5 @@
     Object.assign(ed.init, st.sol.init);
     return ed;
   }
-  root.QuestLevels = { LEVELS, make, rng, solutionEdit };
+  root.QuestLevels = { LEVELS, make, rng, solutionEdit, text };
 })(typeof window !== 'undefined' ? window : globalThis);

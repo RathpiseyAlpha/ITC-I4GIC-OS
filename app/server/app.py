@@ -4134,6 +4134,55 @@ def _quest_answer_view(qs, st, answer):
     return None
 
 
+def _quest_raw(qs, st, answer):
+    """The answer as the room page can load it again: the edit rebuilt by edit_from (given tiles marked locked), the
+    values or the bins. None when it cannot be read."""
+    try:
+        if st["kind"] == "program":
+            return qs.qk.edit_from(st["stage"], answer)
+        if st["kind"] == "predict":
+            return {"values": list(answer["values"])}
+        if st["kind"] == "classify":
+            return {"bins": list(answer["bins"])}
+    except (KeyError, TypeError, ValueError):
+        pass
+    return None
+
+
+def _quest_raw_from_view(qs, st, view):
+    """For answers stored before the raw answer was kept: rebuild it from the written-out view (a line row has "moved",
+    a tile row has "tile"; a line is found by its text among the process's lines not yet used)."""
+    try:
+        if not view or view.get("kind") != st["kind"]:
+            return None
+        if st["kind"] == "predict":
+            return {"values": [r["value"] for r in view["rows"]]}
+        if st["kind"] == "classify":
+            return {"bins": [r["bin"] for r in view["rows"]]}
+        stage = st["stage"]
+        sent = {"tiles": [], "init": dict(view.get("init") or {}), "order": []}
+        for p, tpl in enumerate(stage["procs"]):
+            gaps, order, g = [[] for _ in range(len(tpl["lines"]) + 1)], [], 0
+            for row in view["procs"][p]["rows"]:
+                if "tile" in row:
+                    m = re.fullmatch(r"(wait|signal)\((.+)\)", row["txt"])
+                    if not m:
+                        return None
+                    tl = {"t": m.group(1), "s": m.group(2)}
+                    if not row["tile"]:
+                        tl["locked"] = True
+                    gaps[g].append(tl)
+                else:
+                    li = next(k for k, line in enumerate(tpl["lines"]) if k not in order and _quest_line_text(line) == row["txt"])
+                    order.append(li)
+                    g += 1
+            sent["tiles"].append(gaps)
+            sent["order"].append(order)
+        return qs.qk.edit_from(stage, sent)
+    except (KeyError, TypeError, ValueError, IndexError, StopIteration):
+        return None
+
+
 def _quest_answers_path(prac, user):
     return prac.var() / "quest-answers" / (re.sub(r"[^A-Za-z0-9_.-]", "_", user) + ".jsonl")
 
@@ -4311,6 +4360,7 @@ def route_practice_quest_stage():
         if not r.get("attempt"):
             r.update(attempt=1, started=now)
         runs[i] = r
+        runs.setdefault(qs.room_sid(tid), {}).update(at=i, at_ts=now)   # the puzzle open now, for the board's Live table
         prac.save_runs(user, runs)
     st = qs.stage_for(mod, level, stage, user, int(r["attempt"]) - 1)
     return jsonify({"id": i, "stage": qs.public(st), "run": _quest_run_view(qs, r, now)})
@@ -4405,13 +4455,17 @@ def route_practice_quest_check():
             fails[k[:160]] = int(fails.get(k[:160], 0)) + 1
             r["fails"] = fails
         runs[i] = r
+        msg = "" if res["ok"] else (res.get("msg") or res.get("kind") or "")[:200]
+        runs.setdefault(qs.room_sid(tid), {}).update(last={"id": i, "ok": bool(res["ok"]), "msg": msg, "ts": round(now, 1),
+                                                          "stars": int(res.get("stars", 0)) if res["ok"] else 0})
         prac.save_runs(user, runs)
         if not again:   # a solved stage checked again is not recorded (no wait on it: it would only fill the file)
             _quest_record_answer(prac, user, {
                 "id": i, "level": level, "stage": stage, "attempt": int(r.get("attempt", 1)), "ts": round(now, 1),
                 "ok": bool(res["ok"]), "stars": int(res.get("stars", 0)) if res["ok"] else 0,
                 "msg": "" if res["ok"] else (res.get("msg") or res.get("kind") or "")[:200], "hint": bool(r.get("hint")),
-                "late": bool(award and award.get("late")), "answer": _quest_answer_view(qs, st, _practice_body().get("answer"))})
+                "late": bool(award and award.get("late")), "answer": _quest_answer_view(qs, st, _practice_body().get("answer")),
+                "raw": _quest_raw(qs, st, _practice_body().get("answer"))})
     return jsonify({"result": res, "award": award, "run": _quest_run_view(qs, r, now)})
 
 
@@ -4432,7 +4486,10 @@ def route_admin_practice_quests():
         for sid_student, info in sorted(STUDENTS.items()):
             user = info["user"]
             runs = prac.runs(user)
-            row = {"id": sid_student, "name": info["name"], "stars": {}, "connected": False, "locked": False, "current": ""}
+            room = runs.get(rid) or {}
+            row = {"id": sid_student, "name": info["name"], "user": user, "stars": {}, "connected": False, "locked": False, "current": "",
+                   "at": room.get("at", ""), "at_ts": room.get("at_ts"), "last": room.get("last"), "last_seen": None, "lock_left": 0,
+                   "lock_wait": False, "in_room": bool(room.get("open"))}
             for _l, _s, i in stages:
                 r = runs.get(i)
                 if not r:
@@ -4450,8 +4507,14 @@ def route_admin_practice_quests():
             status = common.read_json(common.room_dir(user, "practice") / "status.json", {}) or {}
             if status.get("scenario") == rid:
                 row["connected"] = bool(status.get("connected")) and now - float(status.get("last_seen", 0)) < 20
-                row["locked"] = bool(common.read_lock(user, common.PRACTICE_ID, "practice").get("locked"))
-            if row["stars"] or row["connected"]:
+                row["last_seen"] = status.get("last_seen")
+                lock = common.read_lock(user, common.PRACTICE_ID, "practice")
+                row["locked"] = bool(lock.get("locked"))
+                row["lock_left"] = common.lock_left(lock)
+                row["lock_wait"] = lock.get("mode") == "wait"
+            recent = max(float(row["last_seen"] or 0), float(row["at_ts"] or 0), float((row["last"] or {}).get("ts") or 0))
+            row["recent"] = now - recent < 3600
+            if row["stars"] or row["connected"] or row["recent"]:
                 students.append(row)
         puzzles = []
         for lid, sg, i in stages:
@@ -4489,7 +4552,7 @@ def route_admin_practice_quests_answers():
         for a in _quest_answers(prac, info["user"]):
             if a.get("id") not in titles or (puzzle and a["id"] != puzzle):
                 continue
-            out.append(dict(a, student=sid_student, name=info["name"], **titles[a["id"]]))
+            out.append(dict({k: v for k, v in a.items() if k != "raw"}, student=sid_student, name=info["name"], **titles[a["id"]]))   # raw: for the view only
     out.sort(key=lambda a: -float(a.get("ts", 0)))
     earlier = []   # one student: what runs.json kept before answers were stored (the reasons wrong checks were given)
     if student:
@@ -4501,6 +4564,54 @@ def route_admin_practice_quests_answers():
                                     hint=bool(r.get("hint")), fails=sorted(((k, int(n)) for k, n in (r.get("fails") or {}).items()), key=lambda x: -x[1])))
         earlier.sort(key=lambda e: (e["level"], e["stage"] != "try"))
     return jsonify({"answers": out[:500], "total": len(out), "puzzles": titles, "earlier": earlier})
+
+
+@app.route("/api/admin/practice/quests/view")
+@admin_required
+def route_admin_practice_quests_view():
+    """A student's screen, read-only (semaphore-quest.html?view=): ?topic=&student=<id>&puzzle=<exercise id>[&at=<ts>].
+    The puzzle with the student's own values for the chosen stored check (the latest when at is not given), the answer
+    they sent, so the page can place it, and the list of their checks on that puzzle. With no stored check: the puzzle
+    as they have it now, and no answer."""
+    common, prac, qs = _quest_mods()
+    if not qs:
+        return jsonify({"error": "Lecture quests are not installed on this server."}), 503
+    tid = request.args.get("topic", "")
+    mod = qs.catalog().get(tid)
+    if not mod:
+        return jsonify({"error": "Unknown quest."}), 404
+    student, puzzle = request.args.get("student", ""), request.args.get("puzzle", "")
+    if student not in STUDENTS:
+        return jsonify({"error": "Unknown student."}), 404
+    where = {qs.sid(tid, lv["id"], sg): (li, sg) for li, lv in enumerate(mod.LEVELS) for sg in (1, 2)}
+    user = STUDENTS[student]["user"]
+    runs = prac.runs(user)
+    if puzzle not in where:   # no puzzle given: the one open now, or the last one checked
+        room = runs.get(qs.room_sid(tid)) or {}
+        puzzle = room.get("at") or (room.get("last") or {}).get("id") or ""
+        if puzzle not in where:
+            return jsonify({"error": "This student has not opened a puzzle in this room yet."}), 404
+    level, stage = where[puzzle]
+    checks = sorted((a for a in _quest_answers(prac, user) if a.get("id") == puzzle), key=lambda a: float(a.get("ts", 0)))
+    rec = None
+    if checks:
+        try:
+            at = float(request.args.get("at", ""))
+            rec = min(checks, key=lambda a: abs(float(a.get("ts", 0)) - at))
+        except ValueError:
+            rec = checks[-1]
+    run = runs.get(puzzle) or {}
+    attempt = int(rec.get("attempt", 1)) if rec else int(run.get("attempt", 1))
+    st = qs.stage_for(mod, level, stage, user, attempt - 1)
+    raw = None
+    if rec:
+        raw = rec.get("raw") or _quest_raw_from_view(qs, st, rec.get("answer"))
+    now = time.time()
+    return jsonify({"student": {"id": student, "name": STUDENTS[student]["name"]}, "puzzle": puzzle, "level": level, "stage": stage,
+                    "title": mod.LEVELS[level]["title"], "attempt": attempt, "public": qs.public(st), "answer": raw,
+                    "record": {k: rec.get(k) for k in ("ts", "ok", "stars", "msg", "hint", "late", "attempt")} if rec else None,
+                    "checks": [{"ts": a.get("ts"), "ok": bool(a.get("ok")), "attempt": a.get("attempt")} for a in checks],
+                    "levels": _quest_progress(prac, qs, mod, user), "run": _quest_run_view(qs, run, now), "now": now})
 
 
 @app.route("/api/admin/practice/quests/schedule", methods=["POST"])

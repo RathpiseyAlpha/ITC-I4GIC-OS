@@ -82,3 +82,9 @@
 .ans-earlier[open] > summary { margin-bottom: 8px; }
 .ans-earlier > p { margin: 0 0 8px; font-size: 13px; }
 .ans-earlier > .ans-item + .ans-item { margin-top: 8px; }
+/* the board's Live table */
+.tbl.live td { vertical-align: top; }
+.tbl.live td.msg { overflow-wrap: anywhere; min-width: 14em; }
+@media (min-width: 601px) { .tbl.live td.nw { white-space: nowrap; } }
+.tbl.live td.acts-cell { white-space: normal; }
+.tbl.live td.acts-cell .btn { margin-bottom: 4px; }
