@@ -96,8 +96,8 @@
             field('Half XP until', dateInput('late', lu, on && !!lu, true), 'Optional: after closing, a solve still earns half its XP until this time.') +
             '<p class="hint">' + timingHelp + ' Times are Phnom Penh time.</p></div></fieldset>' +
             '<fieldset class="qs-set" open><legend><button type="button" class="qs-leg" aria-expanded="true">Review options</button></legend><div class="qs-body">' +
-            '<p class="hint">What a student may see when reviewing an attempt, for every session of this room. You always see everything. While the room is open, ' +
-            'a right answer and the explanation show only for a puzzle the student has solved with the values on show.</p>' +
+            '<p class="hint">What a student may see when reviewing an attempt, for every session of this room. You always see everything. A student keeps the same values ' +
+            'when a session is reopened or a new one starts, so which parts were wrong, the explanation and a right answer show only for values the student has already solved.</p>' +
             '<div class="tbl-wrap"><table class="tbl tbl-stack revgrid"><thead><tr><th>Students may see</th><th class="num">While the room is open</th><th class="num">After it closes</th></tr></thead><tbody>' +
             REVIEW.map(function (it) { return '<tr><td class="wide"><b>' + esc(it[1]) + '</b><br><span class="muted">' + esc(it[2]) + '</span></td>' + box('open', it[0], it[1]) + box('closed', it[0], it[1]) + '</tr>'; }).join('') +
             '</tbody></table></div></div></fieldset>' +

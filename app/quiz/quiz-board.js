@@ -84,7 +84,7 @@
     function sessLabel(s) { return 'session ' + (s.n || '?') + (s.name ? ' (' + s.name + ')' : ''); }
     function controlsHtml(x) {
         var st = T.state(x.schedule), ss = x.sessions || [];
-        var last = ss.filter(function (s) { return s.n; }).slice(-1)[0];
+        var last = ss.filter(function (s) { return s.n && s.current; })[0] || ss.filter(function (s) { return s.n; }).slice(-1)[0];   // the session that held the room
         var links = '<a class="btn btn-tool" href="' + esc(settingsUrl(x, '')) + '">Settings ⚙</a><a class="btn btn-tool" href="' + esc(settingsUrl(x, 'new')) + '">＋ New session…</a>';
         if (st === 'open' || st === 'late') return '<div class="acts"><button class="btn btn-tool" type="button" data-act="close">Close now</button>' + links + '</div>';
         if (st === 'scheduled') return '<div class="acts"><button class="btn btn-tool" type="button" data-act="close">Cancel this opening</button>' + links + '</div>';

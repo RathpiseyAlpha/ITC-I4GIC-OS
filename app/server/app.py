@@ -4587,7 +4587,9 @@ def _quest_review(prac, qs, mod, user, now, session=None, only=None, full=True, 
         used = sorted({int(a.get("attempt", 1)) for a in q["steps"]} or {int((runs.get(q["id"]) or {}).get("attempt", 1))})
         q["values"], q["now_values"] = {}, used[-1]
         run = runs.get(q["id"]) or {}
-        q["now_solved"] = used[-1] < int(run.get("attempt", 1)) or (used[-1] == int(run.get("attempt", 1)) and bool(run.get("solved")))
+        ra = int(run.get("attempt", 1))   # new values come only after a solve: every set before the one in use was solved
+        q["solved_values"] = [att for att in used if att < ra or (att == ra and bool(run.get("solved")))]
+        q["now_solved"] = used[-1] in q["solved_values"]
         for att in used:
             st = qs.stage_for(mod, lv, sg, user, att - 1)
             q["values"][str(att)] = qs.public(st)
@@ -4608,17 +4610,21 @@ def _quest_strip_rights(view):
 
 
 def _quest_review_for_student(rv, opts, when="closed"):
-    """What a student may see of their own attempt, by the room's review options (opts: one column of them). While the
-    room is open, a right answer and the explanation show only for a puzzle solved with the values on show (as Moodle shows
-    the right answer during an attempt only for a finished question): otherwise they would give answers and hints away."""
+    """What a student may see of their own attempt, by the room's review options (opts: one column of them). A student
+    keeps their values from one session to the next (a session reopened, or a new one), so whatever the column, a right
+    answer, the explanation and which parts were wrong show only for values the student has solved: otherwise they would
+    give the answer away for the next session (Moodle can show them because a new attempt gets new questions)."""
     for x in rv.get("attempts") or []:
         if not opts["marks"]:
             for k in ("stars", "max_stars", "xp"):
                 x.pop(k, None)
     for q in rv.get("questions") or []:
-        if when == "open" and not q.get("now_solved"):
+        if not q.get("now_solved"):
             q.pop("right", None)
             q.pop("general", None)
+        for s in q.get("steps") or []:
+            if s.get("attempt") not in (q.get("solved_values") or []):
+                s["answer"] = _quest_strip_rights(s.get("answer"))
         if not opts["right"]:
             q.pop("right", None)
         if not opts["general"]:
