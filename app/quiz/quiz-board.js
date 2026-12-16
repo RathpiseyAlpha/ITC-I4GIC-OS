@@ -10,6 +10,7 @@
     var T = window.QuizTime;
     var token = sessionStorage.getItem('authToken') || '';
     var data = null, editing = false, lastState = '', drawnKey = '';
+    var shownAns = {};   // per room: the answers on show {by: 'student' | 'puzzle', key, label, json}
     var LABEL = { open: 'OPEN', late: 'HALF XP', scheduled: 'SCHEDULED', closed: 'CLOSED', none: 'NO SESSION' };
 
     function $(id) { return document.getElementById(id); }
@@ -55,6 +56,7 @@
             // a button just pressed); otherwise only the heads and the tables, so an open or closed section stays as it is
             var a = document.activeElement, inForm = a && a.matches && a.matches('form.sched input');
             if (!drawnKey || (key() !== drawnKey && !editing && !inForm)) draw(); else drawTables();
+            Object.keys(shownAns).forEach(function (id) { loadAnswers(id, shownAns[id]); });
         }).catch(function (err) {
             if (err.status === 401) { sessionStorage.removeItem('authToken'); toPortal(); }
             else if (err.status === 403) notInstructor('Only the instructor can open the quiz board.');
@@ -107,7 +109,8 @@
         return '<div class="tbl-wrap"><table class="tbl tbl-stack"><thead><tr><th>Student</th><th>Room</th>' +
             x.levels.map(function (l, i) { return '<th class="num" title="' + esc(l.title) + '">L' + (i + 1) + '</th>'; }).join('') + '<th class="num">★</th></tr></thead><tbody>' +
             x.students.map(function (s) {
-                return '<tr><td class="wide">' + esc(s.id) + '<br><span class="muted">' + esc(s.name) + '</span></td><td data-label="Room">' +
+                return '<tr><td class="wide"><button class="linkbtn" type="button" data-ans="student" data-key="' + esc(s.id) + '" data-label="' + esc(s.id + ' ' + s.name) + '" title="Show this student\'s answers">' +
+                    esc(s.id) + ' <span class="muted">answers ▸</span></button><br><span class="muted">' + esc(s.name) + '</span></td><td data-label="Room">' +
                     (s.connected ? (s.locked ? '<span class="st-bad">locked</span>' : '<span class="st-ok">in</span>') : '<span class="muted">away</span>') + '</td>' +
                     x.levels.map(function (l) { return cell(s, l); }).join('') + '<td class="num" data-label="★">' + total(s) + '</td></tr>';
             }).join('') + '</tbody></table></div><p class="hint">Each level shows try / solve stars (0 to 3). ' +
@@ -116,7 +119,8 @@
     function puzzlesHtml(x) {
         return '<div class="tbl-wrap"><table class="tbl tbl-stack"><thead><tr><th>Puzzle</th><th class="num">Started</th><th class="num">Solved</th><th class="num">Wrong checks (avg)</th><th class="num">Hints</th><th>Most common mistake</th></tr></thead><tbody>' +
             x.puzzles.map(function (p) {
-                return '<tr><td class="wide">' + esc(p.level) + ' · ' + esc(p.stage) + '</td><td class="num" data-label="Started">' + esc(p.started) + '</td><td class="num" data-label="Solved">' + esc(p.solved) + '</td>' +
+                return '<tr><td class="wide"><button class="linkbtn" type="button" data-ans="puzzle" data-key="' + esc(p.id) + '" data-label="' + esc(p.level + ' · ' + p.stage) + '" title="Show every student\'s answer to this puzzle">' +
+                    esc(p.level) + ' · ' + esc(p.stage) + ' <span class="muted">answers ▸</span></button></td><td class="num" data-label="Started">' + esc(p.started) + '</td><td class="num" data-label="Solved">' + esc(p.solved) + '</td>' +
                     '<td class="num" data-label="Wrong">' + esc(p.wrong_avg == null ? '—' : p.wrong_avg) + '</td><td class="num" data-label="Hints">' + esc(p.hints) + '</td>' +
                     '<td class="wide" data-label="Most common mistake">' + (p.top_fail ? esc(p.top_fail) + ' <span class="muted">× ' + esc(p.top_fail_n) + '</span>' : '<span class="muted">—</span>') + '</td></tr>';
             }).join('') + '</tbody></table></div>';
@@ -141,8 +145,10 @@
                 '<a class="btn btn-tool" href="' + esc(x.page) + '?room=' + esc(x.id) + qs().replace('?', '&') + '" target="_blank" rel="noopener">open the room page ↗</a></div>' +
                 '<div class="qr-top" data-head>' + headHtml(x) + '</div>' + formHtml(x) +
                 '<details data-sec="s"' + (shown[x.id + 's'] === false ? '' : ' open') + '><summary>Students</summary><div data-students style="margin-top:10px">' + studentsHtml(x) + '</div></details>' +
-                '<details data-sec="p"' + (shown[x.id + 'p'] ? ' open' : '') + '><summary>Puzzles</summary><div data-puzzles style="margin-top:10px">' + puzzlesHtml(x) + '</div></details></section>';
+                '<details data-sec="p"' + (shown[x.id + 'p'] ? ' open' : '') + '><summary>Puzzles</summary><div data-puzzles style="margin-top:10px">' + puzzlesHtml(x) + '</div></details>' +
+                '<div class="answers hidden" data-answers aria-live="polite"></div></section>';
         }).join('');
+        Object.keys(shownAns).forEach(drawAnswers);   // the panels on show, drawn again from what they hold
         lastState = data.quests.map(function (x) { return T.state(x.schedule); }).join();
         wire();
     }
@@ -156,6 +162,85 @@
             sec.querySelector('[data-puzzles]').innerHTML = puzzlesHtml(x);
         });
     }
+
+    // ── the answers students sent: one student's every check, or every student's latest check of one puzzle ──
+    function ansBody(v) {
+        if (!v) return '<p class="muted">This answer could not be read.</p>';
+        var mark = function (r) { return r.right ? '<span class="st-ok">✓</span>' : '<span class="st-bad">✗</span>'; };
+        if (v.kind === 'predict') return '<p class="muted">The counter starts at ' + esc(v.start) + '; ' + Object.keys(v.adds).map(function (k) { return esc(k) + ' adds ' + esc(v.adds[k]); }).join(', ') + '.</p>' +
+            '<ul class="ans-list">' + v.rows.map(function (r) { return '<li>' + mark(r) + ' order <code>' + esc(r.order) + '</code> → <b>' + esc(r.value) + '</b></li>'; }).join('') + '</ul>';
+        if (v.kind === 'classify') return '<ul class="ans-list">' + v.rows.map(function (r) {
+            return '<li>' + mark(r) + ' System ' + esc(r.card) + ': ' + (r.bin === 'yes' ? 'can deadlock' : 'cannot deadlock') + '</li>'; }).join('') + '</ul>';
+        var init = Object.keys(v.init || {}).map(function (k) { return '<code>' + esc(k) + ' = ' + (v.init[k] == null ? '?' : esc(v.init[k])) + '</code>'; }).join(' ');
+        return (init ? '<p class="ans-init">Starting values: ' + init + '</p>' : '') + '<div class="ans-procs">' + v.procs.map(function (p) {
+            return '<div class="ans-proc"><b>' + esc(p.name) + '</b>' + (p.loop ? ' <span class="muted">(loops)</span>' : '') + (p.repeat > 1 ? ' <span class="muted">× ' + esc(p.repeat) + '</span>' : '') +
+                '<ol>' + p.rows.map(function (r) { return '<li class="' + (r.tile ? 'add' : '') + (r.moved ? ' moved' : '') + '">' + esc(r.txt) + '</li>'; }).join('') + '</ol></div>';
+        }).join('') + '</div>';
+    }
+    function ansItem(a, by, n) {
+        var who = by === 'puzzle' ? '<b>' + esc(a.student) + '</b> <span class="muted">' + esc(a.name) + '</span>' : '<b>L' + esc(a.level) + ' ' + esc(a.title) + ' · ' + esc(a.stage) + '</b>';
+        var verdict = a.ok ? '<span class="st-ok">✓ right</span> <span style="color:var(--yellow)">' + '★'.repeat(a.stars || 0) + '</span>'
+            : '<span class="st-bad">✗ wrong</span> <span class="muted">' + esc(a.msg) + '</span>';
+        var tags = (a.attempt > 1 ? ' · new values #' + esc(a.attempt) : '') + (a.hint ? ' · 💡 hint used' : '') + (a.late ? ' · half XP' : '') + (n > 1 ? ' · ' + esc(n) + ' checks' : '');
+        return '<article class="ans-item' + (a.ok ? ' ok' : ' bad') + '"><div class="ans-head">' + who + ' <span class="muted">' + esc(T.when(a.ts)) + tags + '</span></div>' +
+            '<div class="ans-verdict">' + verdict + '</div>' + ansBody(a.answer) + '</article>';
+    }
+    function earlierHtml(list, open) {   // checks made before answers were stored: only their counts and reasons were kept
+        if (!list || !list.length) return '';
+        return '<details class="ans-earlier"' + (open ? ' open' : '') + '><summary>Before answers were stored: counts and reasons (' + list.length + ' puzzles)</summary>' +
+            '<p class="muted">The server kept only how many checks were made and why the wrong ones were wrong, not the answers themselves.</p>' +
+            list.map(function (e) {
+                return '<div class="ans-item' + (e.best ? ' ok' : ' bad') + '"><div class="ans-head"><b>L' + esc(e.level) + ' ' + esc(e.title) + ' · ' + esc(e.stage) + '</b> <span class="muted">' +
+                    e.fails.reduce(function (n, f) { return n + f[1]; }, 0) + ' wrong check(s)' + (e.hint ? ' · 💡 hint used' : '') + '</span> ' +
+                    (e.best ? '<span class="st-ok">✓ solved</span> <span style="color:var(--yellow)">' + '★'.repeat(e.best) + '</span>' : '<span class="st-bad">not solved</span>') + '</div>' +
+                    (e.fails.length ? '<ul class="ans-list">' + e.fails.map(function (f) { return '<li><span class="st-bad">✗ ×' + esc(f[1]) + '</span> ' + esc(f[0]) + '</li>'; }).join('') + '</ul>' : '') + '</div>';
+            }).join('') + '</details>';
+    }
+    function drawAnswers(id) {
+        var a = shownAns[id], box = document.querySelector('[data-room="' + id + '"] [data-answers]');
+        if (!box) return;
+        if (!a) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+        var list = a.list || [], count = {};
+        if (a.by === 'puzzle') {   // each student's latest check, with how many they made
+            list = list.filter(function (x) { count[x.student] = (count[x.student] || 0) + 1; return count[x.student] === 1; });
+        }
+        box.classList.remove('hidden');
+        box.innerHTML = '<div class="ans-top"><h4>Answers: ' + esc(a.label) + '</h4><span class="muted">' +
+            (a.by === 'puzzle' ? 'each student\'s latest check' : 'every check, newest first') + ' · updates by itself</span>' +
+            '<button class="btn btn-tool" type="button" data-ans-close>Close ✕</button></div>' +
+            '<p class="ans-key muted">In a program: <span class="k-add">green</span> = a tile the student placed, <span class="k-moved">blue</span> = a line they moved, white = the puzzle\'s own lines.</p>' +
+            (a.err ? '<p class="err">' + esc(a.err) + '</p>' : a.list == null ? '<p class="muted">Loading…</p>' :
+                list.length ? list.map(function (x) { return ansItem(x, a.by, count[x.student]); }).join('') :
+                '<p class="muted">No answers stored yet. Answers are stored from the moment this board was updated; checks sent before that were not.</p>') +
+            (a.by === 'student' && a.list ? earlierHtml(a.earlier, a.earlierOpen) : '');
+    }
+    function loadAnswers(id, a) {
+        var q2 = '?topic=' + encodeURIComponent(id) + '&' + a.by + '=' + encodeURIComponent(a.key);
+        return api('/api/admin/practice/quests/answers' + q2).then(function (d) {
+            if (shownAns[id] !== a) return;
+            var j = JSON.stringify([d.answers, d.earlier]);
+            if (j === a.json) return;   // nothing new: leave the panel as it is (no jump while reading)
+            a.json = j; a.list = d.answers; a.earlier = d.earlier || []; a.err = '';
+            drawAnswers(id);
+        }).catch(function (err) { if (shownAns[id] === a) { a.err = err.message; drawAnswers(id); } });
+    }
+    document.addEventListener('toggle', function (e) {   // keep "before answers were stored" open across redraws
+        var d = e.target, sec = d.classList && d.classList.contains('ans-earlier') && d.closest('[data-room]');
+        if (sec && shownAns[sec.getAttribute('data-room')]) shownAns[sec.getAttribute('data-room')].earlierOpen = d.open;
+    }, true);
+    document.addEventListener('click', function (e) {
+        var b = e.target.closest && e.target.closest('[data-ans], [data-ans-close]');
+        if (!b) return;
+        var sec = b.closest('[data-room]'), id = sec && sec.getAttribute('data-room');
+        if (!id) return;
+        if (b.hasAttribute('data-ans-close')) { delete shownAns[id]; drawAnswers(id); return; }
+        var a = { by: b.getAttribute('data-ans'), key: b.getAttribute('data-key'), label: b.getAttribute('data-label'), list: null, json: '' };
+        shownAns[id] = a;
+        drawAnswers(id);
+        loadAnswers(id, a);
+        var box = sec.querySelector('[data-answers]');
+        if (box && box.scrollIntoView) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
 
     function fail(f, msg) { var e = f.querySelector('.err'); e.textContent = msg; e.classList.toggle('hidden', !msg); }
     function send(f, body, ok) {

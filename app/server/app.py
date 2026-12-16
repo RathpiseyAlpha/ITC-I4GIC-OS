@@ -4087,6 +4087,80 @@ def _quest_schedule_view(sch):
     return {k: v for k, v in sch.items() if k not in ("set_by", "set_at")}
 
 
+def _quest_line_text(line):
+    """A program line as the room page writes it (quest-engine.js, lineText)."""
+    t = line.get("t")
+    if t == "do":
+        return line.get("txt") or "section %s" % line.get("id", "")
+    if t in ("wait", "signal"):
+        return "%s(%s)" % (t, line.get("s", ""))
+    if t == "print":
+        return 'print("%s")' % line.get("ch", "")
+    if t == "add":
+        return "t = t + %s" % line.get("k", "")
+    if t == "put":
+        return "put page %s" % line.get("n", "")
+    return {"goto": "go to top", "ld": "t = counter", "st": "counter = t", "take": "take a page", "ship": "print the job"}.get(t, "?")
+
+
+def _quest_answer_view(qs, st, answer):
+    """What a student sent, written out for the quiz board: each process's lines in order with the tiles they placed and
+    the starting values; the values they predicted; the bins they chose. Each part says whether it was right where that
+    can be told part by part. None when it cannot be read."""
+    try:
+        if st["kind"] == "program":
+            stage = st["stage"]
+            ed, start = qs.qk.edit_from(stage, answer), qs.qk.empty_edit(stage)
+            procs = []
+            for p, tpl in enumerate(stage["procs"]):
+                order, rows = ed["order"][p], []
+                for g in range(len(order) + 1):
+                    rows += [{"txt": "%s(%s)" % (tl["t"], tl["s"]), "tile": not tl.get("locked")} for tl in ed["tiles"][p][g]]
+                    if g < len(order):
+                        rows.append({"txt": _quest_line_text(tpl["lines"][order[g]]), "moved": order[g] != start["order"][p][g]})
+                name = tpl["name"] + (" (%s)" % ", ".join(tpl["instances"]) if tpl.get("instances") else "")
+                procs.append({"name": name, "loop": bool(tpl.get("loop")), "repeat": int(tpl.get("repeat") or 1), "rows": rows})
+            return {"kind": "program", "init": {s["n"]: ed["init"].get(s["n"]) for s in stage.get("sems") or []}, "procs": procs}
+        if st["kind"] == "predict":
+            vals = [qs.qk.race_value(st["start"], st["adds"], o) for o in st["orders"]]
+            got = answer["values"]
+            return {"kind": "predict", "start": st["start"], "adds": st["adds"],
+                    "rows": [{"order": " ".join(o), "value": g, "right": g == v} for o, g, v in zip(st["orders"], got, vals)]}
+        if st["kind"] == "classify":
+            return {"kind": "classify", "rows": [{"card": n + 1, "bin": b, "right": (b == "yes") == (c["k"] == "cycle")}
+                                                 for n, (b, c) in enumerate(zip(answer["bins"], st["cards"]))]}
+    except (KeyError, TypeError, ValueError):
+        pass
+    return None
+
+
+def _quest_answers_path(prac, user):
+    return prac.var() / "quest-answers" / (re.sub(r"[^A-Za-z0-9_.-]", "_", user) + ".jsonl")
+
+
+def _quest_record_answer(prac, user, rec):
+    """One line per counted check (call inside prac.locked()): the quiz board shows them; runs.json stays small."""
+    path = _quest_answers_path(prac, user)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(path), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o640)
+    with os.fdopen(fd, "a", encoding="utf-8") as f:
+        f.write(json.dumps(rec, sort_keys=True) + "\n")
+
+
+def _quest_answers(prac, user):
+    out = []
+    try:
+        with open(_quest_answers_path(prac, user), "r", encoding="utf-8") as f:
+            for line in f:
+                try:
+                    out.append(json.loads(line))
+                except ValueError:
+                    continue
+    except OSError:
+        pass
+    return out
+
+
 def _quest_progress(prac, qs, mod, user, st=None):
     runs = prac.runs(user)
     st = st or prac.standings(prac.ledger(), prac.all_metas()).get(user) or prac.empty_standing()
@@ -4302,6 +4376,7 @@ def route_practice_quest_check():
         if res.get("kind") == "invalid":
             return jsonify({"result": res, "run": _quest_run_view(qs, r, now)})
         r["checks"] = int(r.get("checks", 0)) + 1
+        again = bool(res["ok"] and r.get("solved"))
         if res["ok"] and r.get("solved"):
             # solved before with these values: nothing new for the ledger (a check again must not add a line each time)
             res["stars"] = qs.stars(st, r, res.get("tiles", 0))
@@ -4331,6 +4406,12 @@ def route_practice_quest_check():
             r["fails"] = fails
         runs[i] = r
         prac.save_runs(user, runs)
+        if not again:   # a solved stage checked again is not recorded (no wait on it: it would only fill the file)
+            _quest_record_answer(prac, user, {
+                "id": i, "level": level, "stage": stage, "attempt": int(r.get("attempt", 1)), "ts": round(now, 1),
+                "ok": bool(res["ok"]), "stars": int(res.get("stars", 0)) if res["ok"] else 0,
+                "msg": "" if res["ok"] else (res.get("msg") or res.get("kind") or "")[:200], "hint": bool(r.get("hint")),
+                "late": bool(award and award.get("late")), "answer": _quest_answer_view(qs, st, _practice_body().get("answer"))})
     return jsonify({"result": res, "award": award, "run": _quest_run_view(qs, r, now)})
 
 
@@ -4383,6 +4464,43 @@ def route_admin_practice_quests():
                     "schedule": qs.room_state(tid, now), "levels": [{"id": lv["id"], "title": lv["title"]} for lv in mod.LEVELS],
                     "puzzles": puzzles, "students": students})
     return jsonify({"quests": out, "errors": qs.errors(), "now": now})
+
+
+@app.route("/api/admin/practice/quests/answers")
+@admin_required
+def route_admin_practice_quests_answers():
+    """The answers students sent in a quiz room, for the quiz board: ?topic=&student=<id> (every check of one student) or
+    ?topic=&puzzle=<exercise id> (every student's checks of one puzzle). Newest first."""
+    common, prac, qs = _quest_mods()
+    if not qs:
+        return jsonify({"error": "Lecture quests are not installed on this server."}), 503
+    tid = request.args.get("topic", "")
+    mod = qs.catalog().get(tid)
+    if not mod:
+        return jsonify({"error": "Unknown quest."}), 404
+    student, puzzle = request.args.get("student", ""), request.args.get("puzzle", "")
+    if student and student not in STUDENTS:
+        return jsonify({"error": "Unknown student."}), 404
+    who = [(student, STUDENTS[student])] if student else sorted(STUDENTS.items())
+    titles = {qs.sid(tid, lv["id"], sg): {"level": i + 1, "title": lv["title"], "stage": qs.STAGE_NAME[sg]}
+              for i, lv in enumerate(mod.LEVELS) for sg in (1, 2)}
+    out = []
+    for sid_student, info in who:
+        for a in _quest_answers(prac, info["user"]):
+            if a.get("id") not in titles or (puzzle and a["id"] != puzzle):
+                continue
+            out.append(dict(a, student=sid_student, name=info["name"], **titles[a["id"]]))
+    out.sort(key=lambda a: -float(a.get("ts", 0)))
+    earlier = []   # one student: what runs.json kept before answers were stored (the reasons wrong checks were given)
+    if student:
+        runs = prac.runs(STUDENTS[student]["user"])
+        for i, t in titles.items():
+            r = runs.get(i) or {}
+            if r.get("fails") or r.get("checks"):
+                earlier.append(dict(t, id=i, checks=int(r.get("checks", 0)), wrong=int(r.get("wrong", 0)), best=int(r.get("best", 0)),
+                                    hint=bool(r.get("hint")), fails=sorted(((k, int(n)) for k, n in (r.get("fails") or {}).items()), key=lambda x: -x[1])))
+        earlier.sort(key=lambda e: (e["level"], e["stage"] != "try"))
+    return jsonify({"answers": out[:500], "total": len(out), "puzzles": titles, "earlier": earlier})
 
 
 @app.route("/api/admin/practice/quests/schedule", methods=["POST"])

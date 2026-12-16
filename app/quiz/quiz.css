@@ -55,3 +55,30 @@
   .tbl.tbl-stack td[data-label]::before { content: attr(data-label); display: block; color: var(--gray); font-size: 12px; }
   .tbl.tbl-stack td.wide { grid-column: 1 / -1; }
 }
+
+/* the board's answers panel: what students sent */
+.linkbtn { all: unset; cursor: pointer; color: var(--cyan); }
+.linkbtn:hover, .linkbtn:focus-visible { text-decoration: underline; outline: none; }
+.answers { display: grid; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-strong); min-width: 0; }
+.ans-top { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+.ans-top h4 { margin: 0; color: var(--white); font-size: 16px; }
+.ans-top .btn { margin-left: auto; }
+.ans-item { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-left: 3px solid var(--green-dim); border-radius: var(--r-control);
+  background: var(--terminal-bg); min-width: 0; }
+.ans-item.bad { border-left-color: var(--red); }
+.ans-head, .ans-verdict { font-family: var(--font-sans); font-size: 14px; overflow-wrap: anywhere; }
+.ans-init { margin: 0; font-size: 14px; }
+.ans-procs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr)); gap: 8px; }
+.ans-proc { padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--r-control); min-width: 0; font-size: 14px; }
+.ans-proc ol { margin: 4px 0 0; padding-left: 1.6em; font-family: var(--font-mono); font-size: 13px; line-height: 1.6; }
+.ans-proc li { overflow-wrap: anywhere; }
+.ans-proc li.add { color: var(--green); font-weight: 600; }
+.ans-proc li.moved { color: var(--cyan); }
+.ans-list { margin: 0; padding: 0; list-style: none; font-size: 14px; display: grid; gap: 2px; }
+.ans-key { margin: 0; font-family: var(--font-sans); font-size: 13px; }
+.ans-key .k-add { color: var(--green); font-weight: 600; } .ans-key .k-moved { color: var(--cyan); }
+.ans-earlier { display: grid; gap: 8px; }
+.ans-earlier > summary { cursor: pointer; color: var(--gray); font-family: var(--font-sans); font-size: 14px; }
+.ans-earlier[open] > summary { margin-bottom: 8px; }
+.ans-earlier > p { margin: 0 0 8px; font-size: 13px; }
+.ans-earlier > .ans-item + .ans-item { margin-top: 8px; }
