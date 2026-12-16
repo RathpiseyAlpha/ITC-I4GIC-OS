@@ -4302,7 +4302,12 @@ def route_practice_quest_check():
         if res.get("kind") == "invalid":
             return jsonify({"result": res, "run": _quest_run_view(qs, r, now)})
         r["checks"] = int(r.get("checks", 0)) + 1
-        if res["ok"]:
+        if res["ok"] and r.get("solved"):
+            # solved before with these values: nothing new for the ledger (a check again must not add a line each time)
+            res["stars"] = qs.stars(st, r, res.get("tiles", 0))
+            r["best"] = max(int(r.get("best", 0)), res["stars"])
+            award = {"xp": 0, "first": False, "rank_up": False, "late": False}
+        elif res["ok"]:
             stars = qs.stars(st, r, res.get("tiles", 0))
             r["best"] = max(int(r.get("best", 0)), stars)
             r["solved"] = now

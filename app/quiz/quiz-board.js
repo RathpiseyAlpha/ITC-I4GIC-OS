@@ -51,9 +51,9 @@
             data = d;
             $('screen').classList.add('hidden');
             $('app').classList.remove('hidden');
-            // the forms are drawn again only when a schedule changes (and nobody is typing in one); otherwise only the
-            // heads and the tables, so an open or closed section stays as it is
-            var a = document.activeElement, inForm = a && a.closest && a.closest('form.sched');
+            // the forms are drawn again only when a schedule changes (and nobody is typing in one: a focused field, not
+            // a button just pressed); otherwise only the heads and the tables, so an open or closed section stays as it is
+            var a = document.activeElement, inForm = a && a.matches && a.matches('form.sched input');
             if (!drawnKey || (key() !== drawnKey && !editing && !inForm)) draw(); else drawTables();
         }).catch(function (err) {
             if (err.status === 401) { sessionStorage.removeItem('authToken'); toPortal(); }
@@ -83,9 +83,9 @@
             : st === 'closed' ? '<button class="btn btn-tool" type="button" data-act="clear">Clear the old session</button>' : '';
         return '<form class="sched" data-topic="' + esc(x.id) + '" novalidate>' +
             '<div class="sched-row">' +
-            '<label>Opens<input class="input" type="datetime-local" name="opens" value="' + esc(T.toInput(o)) + '" required></label>' +
-            '<label>Closes<input class="input" type="datetime-local" name="closes" value="' + esc(T.toInput(c)) + '" required></label>' +
-            '<label><span>Half XP until <span class="muted">(optional)</span></span><input class="input" type="datetime-local" name="late" value="' + esc(T.toInput(lu)) + '"></label>' +
+            '<label>Opens<input class="input" type="datetime-local" name="opens" value="' + esc(T.toInput(o)) + '" data-ts="' + esc(o || '') + '" required></label>' +
+            '<label>Closes<input class="input" type="datetime-local" name="closes" value="' + esc(T.toInput(c)) + '" data-ts="' + esc(c || '') + '" required></label>' +
+            '<label><span>Half XP until <span class="muted">(optional)</span></span><input class="input" type="datetime-local" name="late" value="' + esc(T.toInput(lu)) + '" data-ts="' + esc(lu || '') + '"></label>' +
             '</div>' +
             '<p class="err hidden" role="alert"></p>' +
             '<div class="acts"><button class="btn btn-fill" type="submit">' + (st === 'none' || st === 'closed' ? 'Schedule the session' : 'Save the times') + '</button>' +
@@ -162,16 +162,23 @@
         body.topic = f.getAttribute('data-topic');
         job('busy', 'saving…');
         return api('/api/admin/practice/quests/schedule', body).then(function () {
-            editing = false; job('ok', ok); return load();
+            editing = false; drawnKey = ''; job('ok', ok); return load();   // drawnKey '': the form is drawn again
         }).catch(function (err) { fail(f, err.message); job('error', 'error: ' + err.message); });
+    }
+    // a field's time in seconds: the exact time it was drawn with while it is unchanged (the field shows minutes only)
+    function seconds(inp) {
+        var ts = Number(inp.getAttribute('data-ts')) || 0;
+        return ts && inp.value === T.toInput(ts) ? ts : T.fromInput(inp.value);
     }
     function wire() {
         document.querySelectorAll('form.sched').forEach(function (f) {
-            var x = data.quests.filter(function (y) { return y.id === f.getAttribute('data-topic'); })[0];
+            var topic = f.getAttribute('data-topic');
+            // the room as the last refresh has it (not as it was when the form was drawn): its state and who is in it
+            var room = function () { return data.quests.filter(function (y) { return y.id === topic; })[0]; };
             f.addEventListener('input', function () { editing = true; fail(f, ''); });
             f.addEventListener('submit', function (e) {
                 e.preventDefault();
-                var o = T.fromInput(f.opens.value), c = T.fromInput(f.closes.value), lu = T.fromInput(f.late.value);
+                var o = seconds(f.opens), c = seconds(f.closes), lu = seconds(f.late);
                 if (o == null || c == null) { fail(f, 'Set both the opening and the closing time.'); return; }
                 if (c <= o) { fail(f, 'The room must close after it opens.'); return; }
                 if (lu != null && lu <= c) { fail(f, 'The half-XP window must end after the room closes.'); return; }
@@ -179,7 +186,8 @@
             });
             f.querySelectorAll('[data-act]').forEach(function (b) {
                 b.addEventListener('click', function () {
-                    var act = b.getAttribute('data-act'), live = x.students.filter(function (s) { return s.connected; }).length;
+                    var x = room(), act = b.getAttribute('data-act'), live = x ? x.students.filter(function (s) { return s.connected; }).length : 0;
+                    if (!x) return;
                     if (act === 'undo') { editing = false; draw(); return; }
                     if (act === 'open') {
                         var m = Number(f.minutes.value) || 0;

@@ -18,6 +18,7 @@ wrong check, the best stars and the failures (for the board's "most common mista
 """
 import hashlib
 import importlib.util
+import math
 import os
 import time
 from pathlib import Path
@@ -177,10 +178,15 @@ def save_schedules(d):
 
 
 def _num(x):
+    if x is None or x == "":
+        return None
     try:
-        return float(x) if x is not None and x != "" else None
+        v = float(x)
     except (TypeError, ValueError):
+        v = float("nan")
+    if isinstance(x, bool) or not math.isfinite(v):   # NaN or Infinity would make the JSON unreadable in the browser
         raise ValueError("a time is a number of seconds")
+    return v
 
 
 def room_state(topic, now=None):
