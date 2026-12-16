@@ -185,10 +185,10 @@
         return '<article class="ans-item' + (a.ok ? ' ok' : ' bad') + '"><div class="ans-head">' + who + ' <span class="muted">' + esc(T.when(a.ts)) + tags + '</span></div>' +
             '<div class="ans-verdict">' + verdict + '</div>' + ansBody(a.answer) + '</article>';
     }
-    function earlierHtml(list, open) {   // checks made before answers were stored: only their counts and reasons were kept
+    function earlierHtml(list, open) {   // runs.json's counts and reasons: every check, also those made before answers were stored
         if (!list || !list.length) return '';
-        return '<details class="ans-earlier"' + (open ? ' open' : '') + '><summary>Before answers were stored: counts and reasons (' + list.length + ' puzzles)</summary>' +
-            '<p class="muted">The server kept only how many checks were made and why the wrong ones were wrong, not the answers themselves.</p>' +
+        return '<details class="ans-earlier"' + (open ? ' open' : '') + '><summary>Wrong-answer reasons and counts, every check (' + list.length + ' puzzles)</summary>' +
+            '<p class="muted">This counts every check on each puzzle, also the ones made before answers were stored, when only these reasons were kept.</p>' +
             list.map(function (e) {
                 return '<div class="ans-item' + (e.best ? ' ok' : ' bad') + '"><div class="ans-head"><b>L' + esc(e.level) + ' ' + esc(e.title) + ' · ' + esc(e.stage) + '</b> <span class="muted">' +
                     e.fails.reduce(function (n, f) { return n + f[1]; }, 0) + ' wrong check(s)' + (e.hint ? ' · 💡 hint used' : '') + '</span> ' +
