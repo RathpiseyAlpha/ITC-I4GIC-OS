@@ -180,3 +180,44 @@ a.qbox:hover, a.qbox:focus-visible { outline: 2px solid var(--cyan); outline-off
   .que-body { padding: 10px; }
   .rv-sum th { width: 8.5em; }
 }
+
+/* the settings page (quiz-settings.html): Moodle's settings form in this site's look */
+.qs-form { display: grid; gap: 12px; max-width: 64rem; }
+.qs-top { display: flex; align-items: end; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; }
+.qs-pick { display: grid; gap: 4px; font-family: var(--font-sans); font-size: 14px; color: var(--gray); min-width: 0; max-width: 100%; }
+.qs-pick select { min-height: 38px; max-width: 100%; font-size: 14px; }
+.qs-set { margin: 0; padding: 0; border: 1px solid var(--border-strong); border-radius: var(--r-card); background: var(--terminal-bg); min-width: 0; }
+.qs-set legend { padding: 0 6px; margin-left: 10px; }
+.qs-leg { all: unset; cursor: pointer; color: var(--cyan); font-family: var(--font-sans); font-size: 16px; font-weight: 700; }
+.qs-leg::before { content: "▸ "; display: inline-block; transition: transform 0.15s; }
+.qs-set[open] .qs-leg::before { content: "▾ "; }
+.qs-leg:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.qs-set:not([open]) .qs-body { display: none; }
+.qs-body { display: grid; gap: 12px; padding: 6px 16px 16px; min-width: 0; }
+.qs-body .hint, .qs-body .note-off { margin: 0; }
+.qs-row { display: grid; grid-template-columns: 12rem minmax(0, 1fr); gap: 6px 16px; align-items: start; }
+.qs-label { padding-top: 8px; font-family: var(--font-sans); font-size: 14px; color: var(--white); font-weight: 600; }
+.qs-field { display: grid; gap: 4px; min-width: 0; font-family: var(--font-sans); font-size: 14px; }
+.qs-field > .hint { font-size: 13px; }
+.qs-field input[type="text"] { min-height: 36px; max-width: 28rem; width: 100%; font-size: 15px; }
+.qs-date { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; }
+.qs-date input[type="datetime-local"] { min-height: 36px; font-size: 15px; max-width: 100%; }
+.qs-date input:disabled { opacity: 0.45; }
+.qs-enable { display: inline-flex; align-items: center; gap: 6px; color: var(--gray); font-size: 14px; cursor: pointer; }
+.qs-enable input, .revgrid input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--green-dim); }
+.qs-hist { margin: 0; padding-left: 1.2em; display: grid; gap: 2px; }
+.qs-acts { padding-top: 4px; }
+.revgrid td, .revgrid th { vertical-align: middle; }
+@media (max-width: 600px) {
+  .qs-row { grid-template-columns: minmax(0, 1fr); }
+  .qs-label { padding-top: 0; }
+  .qs-body { padding: 6px 10px 12px; }
+  .revgrid.tbl-stack tr { grid-template-columns: 1fr 1fr; }
+}
+/* the board's list of sessions */
+.ses-times { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; font-size: 13px; }
+.tbl.ses td { vertical-align: top; }
+.tbl.ses tr.cur td:first-child { box-shadow: inset 3px 0 0 var(--green-dim); }
+.ctl { display: grid; gap: 8px; }
+.quickopen { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-family: var(--font-sans); font-size: 14px; }
+.quickopen input.input { width: 5.5em; min-height: 36px; }

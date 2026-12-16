@@ -164,13 +164,20 @@
     }
 
     // ── the page: pickers, the summary, the navigation, the questions ──
-    function attemptName(a) { return 'Attempt ' + a.n + ' · opened ' + T.when(a.opens_at) + ' · ' + (a.state === 'finished' ? 'finished' : 'in progress'); }
+    function attemptName(a) {
+        return 'Attempt ' + a.n + (a.name ? ' · ' + a.name : '') + ' · opened ' + T.when(a.opens_at) + ((a.periods || []).length > 1 ? ' (reopened)' : '') + ' · ' + (a.state === 'finished' ? 'finished' : 'in progress');
+    }
+    function periodsText(a) {   // when the session was open: its first opening and every reopening
+        var ps = a.periods && a.periods.length ? a.periods : [{ opens_at: a.opens_at, closes_at: a.closes_at }];
+        return ps.map(function (p, k) { return (k ? 'reopened ' : '') + esc(T.when(p.opens_at)) + '–' + esc(T.clock(Math.min(p.closes_at || data.now, data.now), p.opens_at)); }).join('<br>') +
+            (a.next ? '<br><span class="muted">reopens ' + esc(T.when(a.next.opens_at)) + '</span>' : '');
+    }
     function summary(a, d) {
         var row = function (k, v) { return '<tr><th scope="row">' + k + '</th><td>' + v + '</td></tr>'; };
         var finished = a.state === 'finished';
         return '<table class="tbl rv-sum"><tbody>' +
             row('Student', esc(d.student.id) + ' · ' + esc(d.student.name)) +
-            row('Room opened', esc(T.when(a.opens_at))) +
+            row('Session', (a.name ? esc(a.name) + '<br>' : '') + periodsText(a)) +
             row('Started on', a.started ? esc(T.when(a.started)) : '—') +
             row('State', finished ? 'Finished' : 'In progress') +
             row('Completed on', finished && a.closes_at ? esc(T.when(Math.min(a.closes_at, d.now))) + ' <span class="muted">(the room closed)</span>' : '—') +

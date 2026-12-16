@@ -4236,55 +4236,149 @@ def _quest_end(w):
     return max(float(w.get("closes_at") or 0), float(w.get("late_until") or 0))
 
 
-def _quest_window(sch):
-    o = float(sch["opens_at"])
-    return {"id": o, "opens_at": o, "closes_at": sch.get("closes_at"), "late_until": sch.get("late_until")}
+def _quest_period(sch):
+    return {"opens_at": float(sch["opens_at"]), "closes_at": sch.get("closes_at"), "late_until": sch.get("late_until")}
+
+
+def _quest_norm(s):
+    """A logged session as {id, name, periods: [{opens_at, closes_at, late_until}]} (the first log kept one window each)."""
+    if s.get("periods"):
+        return {"id": float(s["id"]), "name": str(s.get("name") or ""), "periods": [dict(p) for p in s["periods"]]}
+    return {"id": float(s.get("id", s.get("opens_at"))), "name": str(s.get("name") or ""), "periods": [_quest_period(s)]}
+
+
+def _quest_log_of(qs, tid, room, sch=None):
+    """A room's sessions as logged, oldest first, and the id of the session the room's window belongs to (None: no window).
+    With nothing logged yet (before 16 Dec 2026, 19:04) the session is the schedule's own window (sch, or quests.json)."""
+    ss = sorted((_quest_norm(s) for s in room.get("sessions") or []), key=lambda s: s["id"])
+    if "current" in room:
+        return ss, room["current"]
+    if ss:
+        return ss, ss[-1]["id"]
+    sch = sch if sch is not None else (qs.schedules().get(tid) or {})
+    if sch.get("opens_at"):
+        return [{"id": float(sch["opens_at"]), "name": "", "periods": [_quest_period(sch)]}], float(sch["opens_at"])
+    return [], None
+
+
+def _quest_find(ss, sid):
+    try:
+        sid = float(sid)
+    except (TypeError, ValueError):
+        return None
+    return next((s for s in ss if abs(s["id"] - sid) < 0.5), None)
+
+
+def _quest_live(s, now):
+    return any(float(p["opens_at"]) <= now < _quest_end(p) for p in s["periods"])
 
 
 def _quest_sessions(prac, qs, tid, now, rooms=None):
-    """The room's openings that have begun, oldest first: [{id, opens_at, closes_at, late_until}] (id = when it opened).
-    Before the first change logged (16 Dec 2026) the opening comes from the schedule itself."""
-    room = (rooms if rooms is not None else _quest_rooms(prac)).get(tid) or {}
-    ss = [dict(s) for s in room.get("sessions") or []]
-    if not ss:
-        sch = qs.schedules().get(tid) or {}
-        if sch.get("opens_at"):
-            ss = [_quest_window(sch)]
-    return sorted((s for s in ss if float(s["opens_at"]) <= now), key=lambda s: s["opens_at"])
+    """The sessions that have begun, oldest first: {id, name, periods (those begun), opens_at, closes_at, late_until,
+    live, next (a period still to come: a reopening scheduled)}. Each session is one attempt; reopening keeps it."""
+    ss, _cur = _quest_log_of(qs, tid, (rooms if rooms is not None else _quest_rooms(prac)).get(tid) or {})
+    out = []
+    for s in ss:
+        begun = [p for p in s["periods"] if float(p["opens_at"]) <= now]
+        if not begun:
+            continue
+        later = [p for p in s["periods"] if float(p["opens_at"]) > now]
+        out.append(dict(s, periods=begun, opens_at=float(begun[0]["opens_at"]), closes_at=begun[-1].get("closes_at"),
+                        late_until=begun[-1].get("late_until"), live=_quest_live(s, now), next=later[0] if later else None))
+    return out
 
 
-def _quest_log_schedule(prac, qs, tid, old, now):
-    """After the board changed a room's schedule (call inside prac.locked()): keep the list of its openings. Moving or
-    extending the opening that is running keeps it one attempt; a new opening after it closed starts the next one."""
+def _quest_log_schedule(prac, qs, tid, old, now, target=None, name=None):
+    """After the room's window changed (call inside prac.locked(), after qs.set_schedule): which session it belongs to.
+    target: "new" (a new session, a new attempt), a session id (reopen or continue it: the same attempt for everyone), or
+    None (the board's quick controls: moving, extending or closing the running window keeps its session; opening after
+    it closed starts a new one). Returns the id of the session the new window belongs to (None: no window)."""
     rooms = _quest_rooms(prac)
     room = rooms.setdefault(tid, {})
-    ss = list(room.get("sessions") or [])
-    if not ss and old.get("opens_at") and float(old["opens_at"]) <= now:
-        ss = [_quest_window(old)]                  # the opening from before this log was kept
-    cur = ss[-1] if ss else None
-    if cur is not None and float(cur["opens_at"]) > now:
-        ss.pop()                                   # an opening that never began: replaced or cancelled
-        cur = None
-    live = cur is not None and _quest_end(cur) > now
+    ss, cur_id = _quest_log_of(qs, tid, room, old)
+    cur = _quest_find(ss, cur_id) if cur_id is not None else None
+    per = cur["periods"][-1] if cur and cur["periods"] else None
+    began = per is not None and float(per["opens_at"]) <= now
+    live = began and _quest_end(per) > now
     new = qs.schedules().get(tid) or {}
-    if new.get("opens_at"):
-        o = float(new["opens_at"])
-        if cur is not None and (live and o <= now or abs(o - float(cur["opens_at"])) < 1):
-            cur.update(closes_at=new.get("closes_at"), late_until=new.get("late_until"))   # the same opening
-        else:
-            if live:
-                cur.update(closes_at=now, late_until=None)   # a later opening ends the one running now
-            ss.append(_quest_window(new))
-    elif live:
-        cur.update(closes_at=now, late_until=None)           # cleared while open: it ends now
-    room["sessions"] = ss
+    o = float(new["opens_at"]) if new.get("opens_at") else None
+    if o is None:
+        dest = None
+    elif target == "new":
+        dest = "new"
+    elif target is not None:
+        dest = _quest_find(ss, target) or "new"
+    elif cur is not None and per is not None and (not began or (live and o <= now) or abs(o - float(per["opens_at"])) < 1):
+        dest = cur
+    else:
+        dest = "new"
+    done = False
+    if per is not None:
+        if not began:                                       # its window had not opened yet
+            if dest is cur:
+                per.update(_quest_period(new))              # moved: still the same session
+                done = True
+            else:
+                cur["periods"].pop()
+                if not cur["periods"]:
+                    ss.remove(cur)
+        elif live:
+            if dest is cur and o <= now:                    # extended, shortened or closed now
+                per.update(closes_at=new.get("closes_at"), late_until=new.get("late_until"))
+                done = True
+            else:                                           # another window replaces it: it ends now
+                per.update(closes_at=now, late_until=None)
+        elif dest is cur and abs(o - float(per["opens_at"])) < 1:   # the same window, made longer after it closed
+            per.update(closes_at=new.get("closes_at"), late_until=new.get("late_until"))
+            done = True
+    if o is not None and not done:
+        if dest == "new":
+            sid = o
+            while _quest_find(ss, sid):
+                sid += 1
+            dest = {"id": sid, "name": "", "periods": []}
+            ss.append(dest)
+        dest["periods"].append(_quest_period(new))          # a new session, or a session reopened: one more period
+    if o is not None and name is not None:
+        dest["name"] = str(name).strip()[:80]
+    room.update(sessions=sorted(ss, key=lambda s: s["id"]), current=dest["id"] if o is not None else None)
     prac.write_json(_quest_rooms_path(prac), rooms)
+    return dest["id"] if o is not None else None
 
 
-def _quest_session_of(sessions, ts):
+def _quest_rename(prac, qs, tid, sid, name):
+    """A session's name (call inside prac.locked()). False when there is no such session."""
+    rooms = _quest_rooms(prac)
+    room = rooms.setdefault(tid, {})
+    ss, cur_id = _quest_log_of(qs, tid, room)
+    s = _quest_find(ss, sid)
+    if not s:
+        return False
+    s["name"] = str(name).strip()[:80]
+    room.update(sessions=ss, current=cur_id)
+    prac.write_json(_quest_rooms_path(prac), rooms)
+    return True
+
+
+def _quest_current_id(prac, qs, tid, now):
+    """The session the room's window belongs to now (each check is stamped with it)."""
+    _ss, cur = _quest_log_of(qs, tid, _quest_rooms(prac).get(tid) or {})
+    return cur
+
+
+def _quest_session_of(sessions, ts, stamp=None):
+    """The session a check or a ledger line belongs to: its stamp, else the session with a period around its time."""
+    if stamp is not None:
+        s = _quest_find(sessions, stamp)
+        if s:
+            return s
+    ts = float(ts)
+    for s in reversed(sessions):
+        if any(float(p["opens_at"]) <= ts + 0.06 and ts <= _quest_end(p) + 5 for p in s["periods"]):
+            return s
     found = sessions[0] if sessions else None
     for s in sessions:
-        if float(s["opens_at"]) <= float(ts) + 0.06:   # stored times are rounded to 0.1 s
+        if s["opens_at"] <= ts + 0.06:   # stored times are rounded to 0.1 s
             found = s
     return found
 
@@ -4375,12 +4469,13 @@ def _quest_review(prac, qs, mod, user, now, session=None, only=None, full=True, 
            if e.get("user") == user and e.get("kind") == "clear" and str(e.get("sid", "")).startswith(pre)]
     leg_d = _quest_legacy(prac)
     leg = {i: r for i, r in ((leg_d.get("users") or {}).get(user) or {}).items() if i.startswith(pre)}
+    _all, cur_id = _quest_log_of(qs, tid, (rooms if rooms is not None else _quest_rooms(prac)).get(tid) or {})
     leg_s = _quest_session_of(sessions, QUEST_ANSWERS_FROM) if leg and sessions else None
     if leg_s is not None and not (float(leg_s["opens_at"]) <= QUEST_ANSWERS_FROM):
         leg_s = None
     per = {s["id"]: {"lines": [], "led": []} for s in sessions}
     for a in lines:
-        s = _quest_session_of(sessions, a.get("session") or a.get("ts", 0))
+        s = _quest_session_of(sessions, a.get("ts", 0), a.get("session"))
         if s is not None:
             per[s["id"]]["lines"].append(a)
     for e in led:
@@ -4390,15 +4485,17 @@ def _quest_review(prac, qs, mod, user, now, session=None, only=None, full=True, 
     taken = [s for s in sessions if per[s["id"]]["lines"] or per[s["id"]]["led"] or (leg_s is not None and s["id"] == leg_s["id"])]
     puzzles = _quest_puzzles(qs, mod)
     runs = prac.runs(user)
-    cleared_before, attempts, out = set(), [], None
-    best_before = {}      # puzzle -> (stars, attempt number) carried into later attempts
+    first = {}            # puzzle -> when it was first cleared (only that clear pays XP), whatever session it was in
+    for e in led:
+        if e["sid"] not in first or float(e["ts"]) < first[e["sid"]]:
+            first[e["sid"]] = float(e["ts"])
+    attempts, built, out = [], [], None
     for n, s in enumerate(taken, 1):
         p = per[s["id"]]
         is_leg = leg_s is not None and s["id"] == leg_s["id"]
-        qrows, stars_sum, cleared, xp = [], 0, 0, 0
-        for e in sorted(p["led"], key=lambda e: e.get("ts", 0)):
-            if e["sid"] not in cleared_before:
-                cleared_before.add(e["sid"])
+        qrows, xp = [], 0
+        for e in p["led"]:
+            if abs(float(e["ts"]) - first.get(e["sid"], -1.0)) < 1e-6:
                 xp += prac.first_clear_xp(int(e.get("base", 0)), "quest", int(e.get("hints", 0)), bool(e.get("late")), False)
         times = [float(a["ts"]) for a in p["lines"]] + [float(e["ts"]) for e in p["led"]]
         for li, sg, pid in puzzles:
@@ -4409,6 +4506,7 @@ def _quest_review(prac, qs, mod, user, now, session=None, only=None, full=True, 
             right = [a for a in steps if a.get("ok")]
             stars = max([int(a.get("stars", 0)) for a in right] or [0])
             solved = bool(right)
+            early = []
             if is_leg and pid in leg:
                 r = leg[pid]
                 # runs.json keeps every wrong check's reason ("kind: message", cut at 160), over every set of values;
@@ -4437,35 +4535,47 @@ def _quest_review(prac, qs, mod, user, now, session=None, only=None, full=True, 
                     stars = max(stars, int(r.get("best") or 0))
                 if not q["legacy"]["not_stored"] and not early:
                     q["legacy"] = None
-            carried = best_before.get(pid)
             if solved:
                 q["state"] = "correct"
             elif steps or (q["legacy"] and q["legacy"]["not_stored"]):
                 q["state"] = "incorrect"
             else:
                 q["state"] = "none"
-            if carried and q["state"] != "correct":
-                q["carried_from"] = carried[1]
-                q["state"] = "carried" if q["state"] == "none" else q["state"]
-                stars = max(stars, carried[0])
+            q["_solved_ts"] = min([float(a["ts"]) for a in right] + [float(e["ts"]) for e in early]) if solved else None
             q["stars"] = stars
             q["hint"] = any(a.get("hint") for a in steps) or bool(q["legacy"] and q["legacy"]["hint"])
             q["late"] = any(a.get("late") for a in right)
-            stars_sum += stars
-            cleared += 1 if solved or carried else 0
             qrows.append(q)
-            if solved and (not carried or stars > carried[0]):
-                best_before[pid] = (stars, n)
         if is_leg:
             times += [float(r["started"]) for r in leg.values() if r.get("started") and float(r["started"]) >= float(s["opens_at"])]
-        ended = _quest_end(s) <= now or s is not sessions[-1]
-        a_row = {"n": n, "session": s["id"], "opens_at": s["opens_at"], "closes_at": s.get("closes_at"), "late_until": s.get("late_until"),
-                 "state": "finished" if ended else "in progress", "stars": stars_sum, "max_stars": 3 * len(puzzles) if not only else 3,
-                 "cleared": cleared, "total": len(puzzles) if not only else 1, "xp": xp,
-                 "started": min(times) if times else None, "last": max(times) if times else None}
+        built.append((s, {"n": n, "session": s["id"], "name": s["name"], "periods": s["periods"], "next": s["next"], "opens_at": s["opens_at"],
+                          "closes_at": s.get("closes_at"), "late_until": s.get("late_until"), "state": "in progress" if s["live"] else "finished",
+                          "max_stars": 3 * len(puzzles) if not only else 3, "total": len(puzzles) if not only else 1, "xp": xp,
+                          "started": min(times) if times else None, "last": max(times) if times else None}, qrows))
+    # each attempt builds on the earlier ones (as in Moodle): a puzzle solved in another session before this one first
+    # opened counts here too, with its stars. A session reopened later does not lend its new solves to the ones between.
+    for s, a_row, qrows in built:
+        for q in qrows:
+            if q["state"] == "correct":
+                continue
+            prior = [(q2["stars"], a2["n"]) for s2, a2, rows2 in built if s2 is not s for q2 in rows2
+                     if q2["id"] == q["id"] and q2["_solved_ts"] is not None and q2["_solved_ts"] < s["opens_at"]]
+            if prior:
+                best, from_n = max(prior)
+                q["carried_from"] = from_n
+                q["state"] = "carried" if q["state"] == "none" else q["state"]
+                q["stars"] = max(q["stars"], best)
+        a_row["stars"] = sum(q["stars"] for q in qrows)
+        a_row["cleared"] = sum(1 for q in qrows if q["state"] in ("correct", "carried") or q.get("carried_from"))
         attempts.append(a_row)
-        if (session is not None and abs(float(session) - s["id"]) < 0.5) or (session is None and s is taken[-1]):
-            out = {"attempt": a_row, "questions": qrows}
+    for _s, _a, rows in built:
+        for q in rows:
+            q.pop("_solved_ts", None)
+    if taken:
+        dflt = cur_id if cur_id is not None and _quest_find(taken, cur_id) else taken[-1]["id"]   # the session open now, else the latest
+        want = float(session) if session is not None else dflt
+        out = next(({"attempt": a, "questions": rows} for s, a, rows in built if abs(want - s["id"]) < 0.5), None)
+
     if out is None:
         return {"attempts": attempts, "attempt": None, "questions": []}
     if not full:   # the board's Results: each puzzle's state and stars only
@@ -4798,12 +4908,12 @@ def route_practice_quest_check():
             prev = [a for a in _quest_answers(prac, user) if a.get("id") == i and int(a.get("attempt", 1)) == int(r.get("attempt", 1))]
             keep = not (prev and prev[-1].get("raw") == raw) and sum(1 for a in prev if a.get("again")) < QUEST_AGAIN_CAP
         if keep:
-            sess = _quest_session_of(_quest_sessions(prac, qs, tid, now), now)
+            sess_id = _quest_current_id(prac, qs, tid, now)
             rec = {"id": i, "level": level, "stage": stage, "attempt": int(r.get("attempt", 1)), "ts": round(now, 1),
                    "ok": bool(res["ok"]), "stars": int(res.get("stars", 0)) if res["ok"] else 0,
                    "msg": "" if res["ok"] else (res.get("msg") or res.get("kind") or "")[:200], "hint": bool(r.get("hint")),
                    "late": bool(award and award.get("late")), "answer": _quest_answer_view(qs, st, _practice_body().get("answer")),
-                   "raw": raw, "session": sess["id"] if sess else None}
+                   "raw": raw, "session": sess_id}
             if again:
                 rec["again"] = True
             _quest_record_answer(prac, user, rec)
@@ -4867,7 +4977,7 @@ def route_admin_practice_quests():
         rooms = _quest_rooms(prac)
         out.append({"id": tid, "title": mod.TOPIC["title"], "lecture": mod.TOPIC.get("lecture", ""), "page": mod.TOPIC["page"],
                     "schedule": qs.room_state(tid, now), "levels": [{"id": lv["id"], "title": lv["title"]} for lv in mod.LEVELS],
-                    "puzzles": puzzles, "students": students, "sessions": _quest_sessions_view(prac, qs, tid, now, rooms),
+                    "puzzles": puzzles, "students": students, "sessions": _quest_sessions_count(prac, qs, mod, now, rooms),
                     "review": _quest_review_options(prac, tid, rooms)})
     _quest_legacy(prac)
     return jsonify({"quests": out, "errors": qs.errors(), "now": now})
@@ -4971,9 +5081,43 @@ def _quest_session_arg():
         return None
 
 
-def _quest_sessions_view(prac, qs, tid, now, rooms=None):
-    ss = _quest_sessions(prac, qs, tid, now, rooms)
-    return [dict(s, n=k, state="finished" if _quest_end(s) <= now or k < len(ss) else "in progress") for k, s in enumerate(ss, 1)]
+def _quest_sessions_view(prac, qs, tid, now, rooms=None, future=False):
+    """The sessions, oldest first, numbered: state open (a period running), reopens (a period to come), closed, or
+    scheduled (none begun yet: only with future=True); current: the room's window belongs to it."""
+    rooms = rooms if rooms is not None else _quest_rooms(prac)
+    ss, cur = _quest_log_of(qs, tid, rooms.get(tid) or {})
+    begun = {s["id"]: s for s in _quest_sessions(prac, qs, tid, now, rooms)}
+    out, k = [], 0
+    for s in ss:
+        b = begun.get(s["id"])
+        if b is None and not future:
+            continue
+        k += 1 if b is not None else 0
+        if b is None:
+            v = dict(s, n=None, state="scheduled", live=False, opens_at=float(s["periods"][0]["opens_at"]), closes_at=s["periods"][-1].get("closes_at"),
+                     late_until=s["periods"][-1].get("late_until"), next=s["periods"][0], all_periods=s["periods"])
+        else:
+            v = dict(b, n=k, state="open" if b["live"] else "reopens" if b["next"] else "closed", all_periods=s["periods"])
+        v["current"] = cur is not None and abs(cur - s["id"]) < 0.5
+        out.append(v)
+    return out
+
+
+def _quest_sessions_count(prac, qs, mod, now, rooms):
+    """The board's list of sessions, each with how many students took part in it."""
+    ss = _quest_sessions_view(prac, qs, mod.TOPIC["id"], now, rooms, future=True)
+    ledger, took = prac.ledger(), {}
+    for info in STUDENTS.values():
+        for a in _quest_review(prac, qs, mod, info["user"], now, full=False, ledger=ledger, rooms=rooms)["attempts"]:
+            took[a["session"]] = took.get(a["session"], 0) + 1
+    for s in ss:
+        s["students"] = took.get(s["id"], 0)
+    return ss
+
+
+def _quest_default_session(sessions):
+    """The session the board and the reviews show first: the one the room's window belongs to, else the latest."""
+    return next((x for x in sessions if x.get("current")), sessions[-1] if sessions else None)
 
 
 @app.route("/api/practice/quests/review")
@@ -5036,7 +5180,7 @@ def route_admin_practice_quests_results():
     rooms, ledger = _quest_rooms(prac), prac.ledger()
     sessions = _quest_sessions_view(prac, qs, tid, now, rooms)
     want = _quest_session_arg()
-    s = next((x for x in sessions if want is not None and abs(x["id"] - want) < 0.5), sessions[-1] if sessions else None)
+    s = next((x for x in sessions if want is not None and abs(x["id"] - want) < 0.5), None) or _quest_default_session(sessions)
     rows = []
     if s is not None:
         for sid_student, info in sorted(STUDENTS.items()):
@@ -5066,7 +5210,7 @@ def route_admin_practice_quests_responses():
     rooms, ledger = _quest_rooms(prac), prac.ledger()
     sessions = _quest_sessions_view(prac, qs, tid, now, rooms)
     want = _quest_session_arg()
-    s = next((x for x in sessions if want is not None and abs(x["id"] - want) < 0.5), sessions[-1] if sessions else None)
+    s = next((x for x in sessions if want is not None and abs(x["id"] - want) < 0.5), None) or _quest_default_session(sessions)
     rows = []
     if s is not None:
         for sid_student, info in sorted(STUDENTS.items()):
@@ -5104,6 +5248,63 @@ def route_admin_practice_quests_review_options():
     return jsonify({"review": _quest_review_options(prac, tid)})
 
 
+def _quest_settings_view(prac, qs, mod, now):
+    tid = mod.TOPIC["id"]
+    rooms = _quest_rooms(prac)
+    return {"room": _quest_room_info(mod), "schedule": qs.room_state(tid, now), "sessions": _quest_sessions_view(prac, qs, tid, now, rooms, future=True),
+            "review": _quest_review_options(prac, tid, rooms), "rules": {"waits": list(qs.WAITS), "xp": qs.XP, "late_share": prac.LATE_SHARE,
+            "hint_share": prac.HINT_SHARE[1]}, "now": now}
+
+
+@app.route("/api/admin/practice/quests/settings", methods=["GET", "POST"])
+@admin_required
+def route_admin_practice_quests_settings():
+    """A quiz room's settings, like a Moodle quiz's (quiz-settings.html). GET ?topic=. POST {topic, session: "new" or a
+    session id, name, timing: {opens_at, closes_at, late_until} or null, review: {open: {...}, closed: {...}} or null}.
+    Times on an existing session reopen it or change its window: students carry on the same attempt. A new session
+    needs times: it is a new attempt. Nothing is saved when a part is refused."""
+    common, prac, qs = _quest_mods()
+    if not qs:
+        return jsonify({"error": "Lecture quests are not installed on this server."}), 503
+    body = _practice_body() if request.method == "POST" else {}
+    mod = qs.catalog().get(str(body.get("topic") or request.args.get("topic", "")))
+    if not mod:
+        return jsonify({"error": "Unknown quest."}), 404
+    tid = mod.TOPIC["id"]
+    if request.method == "GET":
+        return jsonify(_quest_settings_view(prac, qs, mod, time.time()))
+    target, name, timing, review = body.get("session"), body.get("name"), body.get("timing"), body.get("review")
+    if name is not None and not isinstance(name, str):
+        return jsonify({"error": "The name is text."}), 400
+    if review is not None:
+        if not isinstance(review, dict) or any(not isinstance(review.get(w), dict) or any(not isinstance(review[w].get(k), bool) for k in QUEST_REVIEW_ITEMS)
+                                               for w in ("open", "closed")):
+            return jsonify({"error": "Send every review option as true or false."}), 400
+    if timing is not None and not isinstance(timing, dict):
+        return jsonify({"error": "timing is {opens_at, closes_at, late_until}."}), 400
+    if target == "new" and not timing:
+        return jsonify({"error": "A new session needs its opening and closing times."}), 400
+    with prac.locked():
+        now = time.time()
+        if target != "new" and not _quest_find(_quest_log_of(qs, tid, _quest_rooms(prac).get(tid) or {})[0], target):
+            return jsonify({"error": "There is no such session."}), 404
+        if timing:
+            old = dict(qs.schedules().get(tid) or {})
+            try:
+                qs.set_schedule(tid, {k: timing.get(k) for k in ("opens_at", "closes_at", "late_until")}, now, request._session["username"])  # type: ignore
+            except ValueError as e:
+                return jsonify({"error": str(e)}), 400
+            target = _quest_log_schedule(prac, qs, tid, old, now, target=target, name=name)
+        elif name is not None:
+            _quest_rename(prac, qs, tid, target, name)
+        if review is not None:
+            rooms = _quest_rooms(prac)
+            rooms.setdefault(tid, {}).update(review={w: {k: review[w][k] for k in QUEST_REVIEW_ITEMS} for w in ("open", "closed")},
+                                             review_by=request._session["username"], review_at=now)  # type: ignore
+            prac.write_json(_quest_rooms_path(prac), rooms)
+    return jsonify(dict(_quest_settings_view(prac, qs, mod, time.time()), saved=target))
+
+
 @app.route("/api/admin/practice/quests/schedule", methods=["POST"])
 @admin_required
 def route_admin_practice_quests_schedule():
@@ -5115,15 +5316,18 @@ def route_admin_practice_quests_schedule():
     tid = str(body.get("topic", ""))
     if tid not in qs.catalog():
         return jsonify({"error": "Unknown quest."}), 404
+    target = body.get("session")
     with prac.locked():
         now = time.time()
         old = dict(qs.schedules().get(tid) or {})
+        if target not in (None, "", "new") and not _quest_find(_quest_log_of(qs, tid, _quest_rooms(prac).get(tid) or {})[0], target):
+            return jsonify({"error": "There is no such session."}), 404
         try:
-            st = qs.set_schedule(tid, body, now, request._session["username"])  # type: ignore
+            st = qs.set_schedule(tid, {k: v for k, v in body.items() if k != "session"}, now, request._session["username"])  # type: ignore
         except ValueError as e:
             return jsonify({"error": str(e)}), 400
-        _quest_log_schedule(prac, qs, tid, old, now)   # each opening is an attempt in the review
-    return jsonify({"schedule": st})
+        sid = _quest_log_schedule(prac, qs, tid, old, now, target=target or None)   # a session is an attempt in the review
+    return jsonify({"schedule": st, "session": sid})
 
 
 @app.route("/api/practice/nick", methods=["POST"])

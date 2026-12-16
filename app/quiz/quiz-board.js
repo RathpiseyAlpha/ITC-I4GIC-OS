@@ -1,7 +1,9 @@
 /* Quiz board for the instructor: each lecture quiz room's session (when it opens and closes, and an optional half-XP
    window after closing), who is in the room now, every student's stars and each puzzle's numbers. Every route checks the
    admin role on the server: GET /api/admin/practice/quests, POST /api/admin/practice/quests/schedule,
-   GET /api/admin/practice/quests/results (the Results section) and POST /api/admin/practice/quests/review-options.
+   GET /api/admin/practice/quests/results (the Results section). Each session is listed (Sessions); its times, its name
+   and the review options are set on quiz-settings.html (like a Moodle quiz's settings), where an old session can be
+   reopened: students then carry on the same attempt.
    Answers are reviewed on quiz-review.html (an attempt, like a Moodle quiz review, or every response to one puzzle). */
 (function () {
     'use strict';
@@ -56,7 +58,7 @@
             $('app').classList.remove('hidden');
             // the forms are drawn again only when a schedule changes (and nobody is typing in one: a focused field, not
             // a button just pressed); otherwise only the heads and the tables, so an open or closed section stays as it is
-            var a = document.activeElement, inForm = a && a.matches && a.matches('form.sched input, form.revopts input');
+            var a = document.activeElement, inForm = a && a.matches && a.matches('form.quickopen input');
             if (!drawnKey || (key() !== drawnKey && !editing && !inForm)) draw(); else drawTables();
             loadResults();
         }).catch(function (err) {
@@ -76,28 +78,42 @@
             (what ? '<span class="muted">' + what + ' <span class="left" data-left>' + esc(T.left(at - T.now())) + '</span></span>' : '') +
             '<span class="muted">· ' + live + ' in the room now</span>';
     }
-    function formHtml(x) {
-        var sch = x.schedule, st = T.state(sch), t = T.now();
-        // no session yet, or an old one: suggest the next quarter hour, for 45 minutes
-        var o = sch.opens_at, c = sch.closes_at;
-        if (st === 'none' || st === 'closed') { o = Math.ceil(t / 900) * 900; c = o + 45 * 60; }
-        var lu = st === 'none' || st === 'closed' ? null : sch.late_until;
-        var stop = st === 'open' || st === 'late' ? '<button class="btn btn-tool" type="button" data-act="close">Close now</button>'
-            : st === 'scheduled' ? '<button class="btn btn-tool" type="button" data-act="close">Cancel the session</button>'
-            : st === 'closed' ? '<button class="btn btn-tool" type="button" data-act="clear">Clear the old session</button>' : '';
-        return '<form class="sched" data-topic="' + esc(x.id) + '" novalidate>' +
-            '<div class="sched-row">' +
-            '<label>Opens<input class="input" type="datetime-local" name="opens" value="' + esc(T.toInput(o)) + '" data-ts="' + esc(o || '') + '" required></label>' +
-            '<label>Closes<input class="input" type="datetime-local" name="closes" value="' + esc(T.toInput(c)) + '" data-ts="' + esc(c || '') + '" required></label>' +
-            '<label><span>Half XP until <span class="muted">(optional)</span></span><input class="input" type="datetime-local" name="late" value="' + esc(T.toInput(lu)) + '" data-ts="' + esc(lu || '') + '"></label>' +
-            '</div>' +
-            '<p class="err hidden" role="alert"></p>' +
-            '<div class="acts"><button class="btn btn-fill" type="submit">' + (st === 'none' || st === 'closed' ? 'Schedule the session' : 'Save the times') + '</button>' +
-            '<button class="btn btn-tool" type="button" data-act="undo">Undo changes</button>' + stop + '</div>' +
-            '<div class="quick">Or open it now for <input class="input small" type="number" name="minutes" min="1" max="1440" step="5" value="45" aria-label="Minutes"> minutes' +
-            '<button class="btn btn-go" type="button" data-act="open">Open now</button></div>' +
-            (sch.set_by ? '<p class="hint">Last set by ' + esc(sch.set_by) + ', ' + esc(T.when(sch.set_at)) + '.</p>' : '') +
-            '</form>';
+    function settingsUrl(x, session) {
+        return 'quiz-settings.html?room=' + encodeURIComponent(x.id) + (session !== '' && session != null ? '&session=' + encodeURIComponent(session) : '') + qs().replace('?', '&');
+    }
+    function sessLabel(s) { return 'session ' + (s.n || '?') + (s.name ? ' (' + s.name + ')' : ''); }
+    function controlsHtml(x) {
+        var st = T.state(x.schedule), ss = x.sessions || [];
+        var last = ss.filter(function (s) { return s.n; }).slice(-1)[0];
+        var links = '<a class="btn btn-tool" href="' + esc(settingsUrl(x, '')) + '">Settings ⚙</a><a class="btn btn-tool" href="' + esc(settingsUrl(x, 'new')) + '">＋ New session…</a>';
+        if (st === 'open' || st === 'late') return '<div class="acts"><button class="btn btn-tool" type="button" data-act="close">Close now</button>' + links + '</div>';
+        if (st === 'scheduled') return '<div class="acts"><button class="btn btn-tool" type="button" data-act="close">Cancel this opening</button>' + links + '</div>';
+        return '<form class="quickopen" novalidate>Open now for <input class="input small" type="number" name="minutes" min="1" max="1440" step="5" value="45" aria-label="Minutes"> minutes:' +
+            '<button class="btn btn-go" type="button" data-act="open" data-session="new">as a new session ▶</button>' +
+            (last ? '<button class="btn btn-go" type="button" data-act="open" data-session="' + esc(last.id) + '">continue ' + esc(sessLabel(last)) + ' ▶</button>' : '') + '</form>' +
+            '<p class="err hidden" role="alert"></p><div class="acts">' + links + '</div>' +
+            '<p class="hint">A new session is a new attempt for every student. Continuing a session (or reopening an older one from Sessions) keeps the same attempt.</p>';
+    }
+    // ── Sessions: every opening of the room, newest first; each one is an attempt ──
+    function sessionsHtml(x) {
+        var ss = (x.sessions || []).slice().reverse();
+        if (!ss.length) return '<p class="muted">No session yet. Open the room now, or plan one with <b>＋ New session…</b>.</p>';
+        var STATE = { open: '<span class="st-ok">open</span>', reopens: '<span class="st-partial">reopens</span>', scheduled: '<span class="st-partial">scheduled</span>', closed: '<span class="muted">closed</span>' };
+        return '<div class="tbl-wrap"><table class="tbl tbl-stack ses"><thead><tr><th>Session</th><th>Times</th><th>State</th><th class="num">Took part</th><th></th></tr></thead><tbody>' +
+            ss.map(function (s) {
+                var all = s.all_periods || s.periods || [];
+                var times = '<ul class="ses-times">' + all.map(function (p, k) {
+                    var later = p.opens_at > T.now();
+                    return '<li' + (later ? ' class="muted"' : '') + '>' + (k ? (later ? 'reopens ' : 'reopened ') : later ? 'opens ' : '') + esc(T.when(p.opens_at)) + '–' + esc(T.clock(p.closes_at, p.opens_at)) +
+                        (p.late_until ? ' <span class="muted">(half XP to ' + esc(T.clock(p.late_until, p.closes_at)) + ')</span>' : '') + '</li>';
+                }).join('') + '</ul>';
+                var reopen = s.state === 'closed' ? 'Reopen…' : 'Settings ⚙';
+                return '<tr class="' + (s.current ? 'cur' : '') + '"><td class="wide"><b>' + (s.n ? 'Session ' + esc(s.n) : 'Next session') + '</b>' + (s.name ? ' · ' + esc(s.name) : '') +
+                    (s.current ? ' <span class="muted">· holds the room</span>' : '') + '</td><td class="wide" data-label="Times">' + times + '</td>' +
+                    '<td data-label="State">' + (STATE[s.state] || esc(s.state)) + '</td><td class="num" data-label="Took part">' + esc(s.students || 0) + '</td>' +
+                    '<td class="wide acts-cell">' + (s.n ? '<button class="linkbtn" type="button" data-res-show="' + esc(s.id) + '">results ▸</button> ' : '') +
+                    '<a class="btn btn-tool" href="' + esc(settingsUrl(x, s.id)) + '" title="' + (s.state === 'closed' ? 'Reopen this session: students carry on the same attempt' : 'Times, name and review options') + '">' + reopen + '</a></td></tr>';
+            }).join('') + '</tbody></table></div>';
     }
     function reviewUrl(x, o) {
         return 'quiz-review.html?room=' + encodeURIComponent(x.id) + Object.keys(o).map(function (k) { return '&' + k + '=' + encodeURIComponent(o[k]); }).join('') + qs().replace('?', '&');
@@ -173,9 +189,9 @@
         var r = results[x.id];
         if (!r || (!r.rows && !r.err)) return '<p class="muted">Loading…</p>';
         if (r.err) return '<p class="err">' + esc(r.err) + '</p>';
-        if (!r.sessions.length) return '<p class="muted">This room has not been opened yet: each opening is one attempt.</p>';
-        var pickS = '<label class="res-pick">Opening <select class="input" data-res-session>' + r.sessions.map(function (s) {
-            return '<option value="' + esc(s.id) + '"' + (s.id === r.session ? ' selected' : '') + '>' + esc(s.n + ' · ' + T.when(s.opens_at) + ' · ' + s.state) + '</option>';
+        if (!r.sessions.length) return '<p class="muted">This room has not been opened yet: each session is one attempt.</p>';
+        var pickS = '<label class="res-pick">Session <select class="input" data-res-session>' + r.sessions.map(function (s) {
+            return '<option value="' + esc(s.id) + '"' + (s.id === r.session ? ' selected' : '') + '>' + esc(s.n + (s.name ? ' · ' + s.name : '') + ' · ' + T.when(s.opens_at) + ' · ' + s.state) + '</option>';
         }).join('') + '</select></label>';
         var names = [];
         x.levels.forEach(function (l, i) { names.push('L' + (i + 1) + ' Try', 'L' + (i + 1) + ' Solve'); });
@@ -193,8 +209,8 @@
         }).join('');
         return '<div class="res-head">' + pickS + '<span class="muted">' + r.rows.length + ' of ' + esc(r.students) + ' students took part</span></div>' +
             (r.rows.length ? '<div class="tbl-wrap"><table class="tbl tbl-stack res"><thead><tr><th>Student</th><th>Started</th><th>Time taken</th><th class="num">Stars</th><th class="num">Cleared</th><th class="num">XP</th><th>Puzzles 1–' + names.length + '</th></tr></thead><tbody>' +
-                rows + '</tbody></table></div>' : '<p class="muted">Nobody took part in this opening.</p>') +
-            '<p class="hint">One attempt is one opening of the room. Puzzles: <span class="st-ok">green</span> correct, <span class="st-bad">red</span> incorrect, grey not answered; ' +
+                rows + '</tbody></table></div>' : '<p class="muted">Nobody took part in this session yet.</p>') +
+            '<p class="hint">One attempt is one session of the room (a session reopened stays one attempt). Puzzles: <span class="st-ok">green</span> correct, <span class="st-bad">red</span> incorrect, grey not answered; ' +
             'odd numbers are Try, even numbers Solve. Press a student to review the attempt, every check and answer.</p>';
     }
     function loadResults() {
@@ -224,28 +240,11 @@
         loadResults();
     });
 
-    // ── Review options: what a student may see when reviewing an attempt (Moodle's review options) ──
-    var REVIEW = [['attempt', 'Their answers', 'each answer they sent, drawn as the puzzle'],
-        ['correct', 'Whether correct', 'right or wrong, and which values or cards were wrong'],
-        ['marks', 'Stars and XP', 'the marks of each puzzle and of the attempt'],
-        ['specific', 'The checker\'s reason', 'specific feedback: why a check was wrong'],
-        ['general', 'The explanation', 'general feedback: the puzzle\'s hint text'],
-        ['right', 'A right answer', 'one right answer, with the student\'s own values']];
-    function reviewHtml(x) {
-        var o = x.review || {};
-        var box = function (w, k, label) {
-            return '<td class="num" data-label="' + (w === 'open' ? 'While open' : 'After it closes') + '"><input type="checkbox" name="' + w + '-' + k + '" aria-label="' + esc(label + ', ' + (w === 'open' ? 'while the room is open' : 'after it closes')) + '"' + (o[w] && o[w][k] ? ' checked' : '') + '></td>';
-        };
-        return '<form class="revopts" data-topic="' + esc(x.id) + '"><div class="tbl-wrap"><table class="tbl tbl-stack"><thead><tr><th>Students may see</th><th class="num">While the room is open</th><th class="num">After it closes</th></tr></thead><tbody>' +
-            REVIEW.map(function (it) { return '<tr><td class="wide"><b>' + esc(it[1]) + '</b><br><span class="muted">' + esc(it[2]) + '</span></td>' + box('open', it[0], it[1]) + box('closed', it[0], it[1]) + '</tr>'; }).join('') +
-            '</tbody></table></div><p class="err hidden" role="alert"></p><div class="acts"><button class="btn btn-fill" type="submit">Save the review options</button>' +
-            '<button class="btn btn-tool" type="button" data-act="undo-review">Undo changes</button></div>' +
-            '<p class="hint">Students review their attempts from the Quiz rooms page; you always see everything. A student keeps their values when the room opens again, ' +
-            'so a right answer shown after it closes would still be right in the next opening. The half-XP window counts as open.</p></form>';
-    }
-
     function key() {
-        return data.quests.map(function (x) { var s = x.schedule; return [x.id, s.opens_at, s.closes_at, s.late_until, T.state(s), JSON.stringify(x.review)].join('|'); }).join();
+        return data.quests.map(function (x) {
+            var s = x.schedule, last = (x.sessions || []).filter(function (y) { return y.n; }).slice(-1)[0];
+            return [x.id, s.opens_at, s.closes_at, s.late_until, T.state(s), last ? last.id + last.name : ''].join('|');
+        }).join();
     }
     function draw() {
         var shown = {};   // which sections are open now, kept across the redraw
@@ -261,26 +260,29 @@
             return '<section class="panel" data-room="' + esc(x.id) + '">' +
                 '<div class="room-head"><h3>' + esc(x.title) + ' <span class="muted">· ' + esc(x.lecture) + '</span></h3>' +
                 '<a class="btn btn-tool" href="' + esc(x.page) + '?room=' + esc(x.id) + qs().replace('?', '&') + '" target="_blank" rel="noopener">open the room page ↗</a></div>' +
-                '<div class="qr-top" data-head>' + headHtml(x) + '</div>' + formHtml(x) +
+                '<div class="qr-top" data-head>' + headHtml(x) + '</div><div class="ctl" data-controls data-topic="' + esc(x.id) + '">' + controlsHtml(x) + '</div>' +
+                '<details data-sec="n"' + (shown[x.id + 'n'] === false ? '' : ' open') + '><summary>Sessions</summary><div data-sessions style="margin-top:10px">' + sessionsHtml(x) + '</div></details>' +
                 '<details data-sec="l"' + (shown[x.id + 'l'] === false ? '' : ' open') + '><summary>Live</summary><div data-live style="margin-top:10px">' + liveHtml(x) + '</div></details>' +
                 '<details data-sec="r"' + (shown[x.id + 'r'] === false ? '' : ' open') + '><summary>Results (attempts)</summary><div data-results style="margin-top:10px">' + resultsHtml(x) + '</div></details>' +
                 '<details data-sec="s"' + (shown[x.id + 's'] === false ? '' : ' open') + '><summary>Students</summary><div data-students style="margin-top:10px">' + studentsHtml(x) + '</div></details>' +
                 '<details data-sec="p"' + (shown[x.id + 'p'] ? ' open' : '') + '><summary>Puzzles</summary><div data-puzzles style="margin-top:10px">' + puzzlesHtml(x) + '</div></details>' +
-                '<details data-sec="o"' + (shown[x.id + 'o'] ? ' open' : '') + '><summary>Review options (what students see)</summary><div style="margin-top:10px">' + reviewHtml(x) + '</div></details>' +
                 '</section>';
         }).join('');
         lastState = data.quests.map(function (x) { return T.state(x.schedule); }).join();
         wire();
     }
+    // only what changed is drawn again: a link or a button stays put under the pointer between refreshes
+    function put(el, html) { if (el && el._html !== html) { el._html = html; el.innerHTML = html; } }
     // while a form is being changed, only the tables and the heads are drawn again
     function drawTables() {
         data.quests.forEach(function (x) {
             var sec = document.querySelector('[data-room="' + x.id + '"]');
             if (!sec) return;
-            sec.querySelector('[data-head]').innerHTML = headHtml(x);
-            sec.querySelector('[data-live]').innerHTML = liveHtml(x);
-            sec.querySelector('[data-students]').innerHTML = studentsHtml(x);
-            sec.querySelector('[data-puzzles]').innerHTML = puzzlesHtml(x);
+            put(sec.querySelector('[data-head]'), headHtml(x));
+            put(sec.querySelector('[data-sessions]'), sessionsHtml(x));
+            put(sec.querySelector('[data-live]'), liveHtml(x));
+            put(sec.querySelector('[data-students]'), studentsHtml(x));
+            put(sec.querySelector('[data-puzzles]'), puzzlesHtml(x));
         });
     }
 
@@ -288,6 +290,16 @@
         var v = e.target.closest && e.target.closest('[data-view]');
         if (v) {   // not noopener: the new tab gets this tab's sign-in; a blocked pop-up opens it here instead
             if (!window.open(v.getAttribute('data-view'), '_blank')) location.href = v.getAttribute('data-view');
+            return;
+        }
+        var rsb = e.target.closest && e.target.closest('[data-res-show]');
+        if (rsb) {
+            var rid = rsb.closest('[data-room]').getAttribute('data-room'), box = rsb.closest('[data-room]').querySelector('[data-results]');
+            results[rid] = { session: Number(rsb.getAttribute('data-res-show')), json: '' };
+            box.closest('details').open = true;
+            box.innerHTML = resultsHtml(data.quests.filter(function (x) { return x.id === rid; })[0]);
+            box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            loadResults();
             return;
         }
         var u = e.target.closest && e.target.closest('[data-unlock]');
@@ -300,64 +312,36 @@
         }
     });
 
-    function fail(f, msg) { var e = f.querySelector('.err'); e.textContent = msg; e.classList.toggle('hidden', !msg); }
-    function send(f, body, ok) {
-        body.topic = f.getAttribute('data-topic');
+    function fail(f, msg) { var e = f.querySelector('.err'); if (!e) return; e.textContent = msg; e.classList.toggle('hidden', !msg); }
+    function send(box, body, ok) {
+        body.topic = box.getAttribute('data-topic');
         job('busy', 'saving…');
         return api('/api/admin/practice/quests/schedule', body).then(function () {
-            editing = false; drawnKey = ''; job('ok', ok); return load();   // drawnKey '': the form is drawn again
-        }).catch(function (err) { fail(f, err.message); job('error', 'error: ' + err.message); });
-    }
-    // a field's time in seconds: the exact time it was drawn with while it is unchanged (the field shows minutes only)
-    function seconds(inp) {
-        var ts = Number(inp.getAttribute('data-ts')) || 0;
-        return ts && inp.value === T.toInput(ts) ? ts : T.fromInput(inp.value);
+            editing = false; drawnKey = ''; job('ok', ok); return load();   // drawnKey '': the controls are drawn again
+        }).catch(function (err) { fail(box, err.message); job('error', 'error: ' + err.message); });
     }
     function wire() {
-        document.querySelectorAll('form.revopts').forEach(function (f) {
-            f.addEventListener('input', function () { editing = true; fail(f, ''); });
-            f.querySelector('[data-act="undo-review"]').addEventListener('click', function () { editing = false; draw(); });
-            f.addEventListener('submit', function (e) {
-                e.preventDefault();
-                var body = { topic: f.getAttribute('data-topic'), open: {}, closed: {} };
-                REVIEW.forEach(function (it) { ['open', 'closed'].forEach(function (w) { body[w][it[0]] = !!f.elements[w + '-' + it[0]].checked; }); });
-                job('busy', 'saving…');
-                api('/api/admin/practice/quests/review-options', body).then(function () {
-                    editing = false; drawnKey = ''; job('ok', 'Review options saved.'); return load();
-                }).catch(function (err) { fail(f, err.message); job('error', 'error: ' + err.message); });
-            });
-        });
-        document.querySelectorAll('form.sched').forEach(function (f) {
-            var topic = f.getAttribute('data-topic');
-            // the room as the last refresh has it (not as it was when the form was drawn): its state and who is in it
+        document.querySelectorAll('[data-controls]').forEach(function (box) {
+            var topic = box.getAttribute('data-topic');
+            // the room as the last refresh has it (not as it was when the controls were drawn): its state and who is in it
             var room = function () { return data.quests.filter(function (y) { return y.id === topic; })[0]; };
-            f.addEventListener('input', function () { editing = true; fail(f, ''); });
-            f.addEventListener('submit', function (e) {
-                e.preventDefault();
-                var o = seconds(f.opens), c = seconds(f.closes), lu = seconds(f.late);
-                if (o == null || c == null) { fail(f, 'Set both the opening and the closing time.'); return; }
-                if (c <= o) { fail(f, 'The room must close after it opens.'); return; }
-                if (lu != null && lu <= c) { fail(f, 'The half-XP window must end after the room closes.'); return; }
-                send(f, { opens_at: o, closes_at: c, late_until: lu }, 'Saved: opens ' + T.when(o) + ', closes ' + T.clock(c, o) + '.');
-            });
-            f.querySelectorAll('[data-act]').forEach(function (b) {
+            box.addEventListener('input', function () { editing = true; fail(box, ''); });
+            box.querySelectorAll('[data-act]').forEach(function (b) {
                 b.addEventListener('click', function () {
                     var x = room(), act = b.getAttribute('data-act'), live = x ? x.students.filter(function (s) { return s.connected; }).length : 0;
                     if (!x) return;
-                    if (act === 'undo') { editing = false; draw(); return; }
                     if (act === 'open') {
-                        var m = Number(f.minutes.value) || 0;
-                        if (m < 1 || m > 1440) { fail(f, 'Open it for 1 minute to 24 hours.'); return; }
-                        send(f, { now: 'open', minutes: m }, 'Open now, for ' + m + ' minutes.');
+                        var m = Number(box.querySelector('[name="minutes"]').value) || 0, sid = b.getAttribute('data-session');
+                        if (m < 1 || m > 1440) { fail(box, 'Open it for 1 minute to 24 hours.'); return; }
+                        send(box, { now: 'open', minutes: m, session: sid === 'new' ? 'new' : Number(sid) },
+                            (sid === 'new' ? 'A new session is open' : 'The session is open again') + ', for ' + m + ' minutes.');
                         return;
                     }
                     if (act === 'close') {
                         var st = T.state(x.schedule);
                         if (st !== 'scheduled' && live && !window.confirm('Close the room now? ' + live + ' student(s) are in it: they can finish nothing more for XP.')) return;
-                        send(f, { now: 'close' }, st === 'scheduled' ? 'Session cancelled.' : 'Room closed.');
-                        return;
+                        send(box, { now: 'close' }, st === 'scheduled' ? 'Opening cancelled.' : 'Room closed.');
                     }
-                    if (act === 'clear') send(f, { now: 'clear' }, 'Old session cleared.');
                 });
             });
         });
