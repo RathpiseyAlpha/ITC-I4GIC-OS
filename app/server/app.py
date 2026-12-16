@@ -4210,6 +4210,325 @@ def _quest_answers(prac, user):
     return out
 
 
+# ── attempts and their review (quiz-review.html), like a Moodle quiz review ─────────────────────────────────────
+# One attempt = one opening of a room (a session set on the quiz board). Inside it each puzzle is a question and each
+# check is a step of its response history. Openings are logged in quest-rooms.json by the schedule route; the review
+# options (what a student may see, while the room is open and after it closes) are kept there too.
+
+QUEST_ANSWERS_FROM = float(os.environ.get("ITC_QUEST_ANSWERS_FROM", "1797398100"))   # 16 Dec 2026, 12:15 (Phnom Penh): checks are
+# stored from here on; before, only counts were kept (runs.json). The variable is for the tests.
+QUEST_REVIEW_ITEMS = ("attempt", "correct", "marks", "specific", "general", "right")
+QUEST_REVIEW_DEFAULT = {"open": {"attempt": True, "correct": False, "marks": True, "specific": True, "general": False, "right": False},
+                        "closed": {"attempt": True, "correct": True, "marks": True, "specific": True, "general": True, "right": False}}
+QUEST_AGAIN_CAP = 20                # re-checks of a solved puzzle stored per set of values (they have no wait)
+_quest_legacy_cache = {}
+
+
+def _quest_rooms_path(prac):
+    return prac.var() / "quest-rooms.json"
+
+
+def _quest_rooms(prac):
+    return prac.read_json(_quest_rooms_path(prac), {})
+
+
+def _quest_end(w):
+    return max(float(w.get("closes_at") or 0), float(w.get("late_until") or 0))
+
+
+def _quest_window(sch):
+    o = float(sch["opens_at"])
+    return {"id": o, "opens_at": o, "closes_at": sch.get("closes_at"), "late_until": sch.get("late_until")}
+
+
+def _quest_sessions(prac, qs, tid, now, rooms=None):
+    """The room's openings that have begun, oldest first: [{id, opens_at, closes_at, late_until}] (id = when it opened).
+    Before the first change logged (16 Dec 2026) the opening comes from the schedule itself."""
+    room = (rooms if rooms is not None else _quest_rooms(prac)).get(tid) or {}
+    ss = [dict(s) for s in room.get("sessions") or []]
+    if not ss:
+        sch = qs.schedules().get(tid) or {}
+        if sch.get("opens_at"):
+            ss = [_quest_window(sch)]
+    return sorted((s for s in ss if float(s["opens_at"]) <= now), key=lambda s: s["opens_at"])
+
+
+def _quest_log_schedule(prac, qs, tid, old, now):
+    """After the board changed a room's schedule (call inside prac.locked()): keep the list of its openings. Moving or
+    extending the opening that is running keeps it one attempt; a new opening after it closed starts the next one."""
+    rooms = _quest_rooms(prac)
+    room = rooms.setdefault(tid, {})
+    ss = list(room.get("sessions") or [])
+    if not ss and old.get("opens_at") and float(old["opens_at"]) <= now:
+        ss = [_quest_window(old)]                  # the opening from before this log was kept
+    cur = ss[-1] if ss else None
+    if cur is not None and float(cur["opens_at"]) > now:
+        ss.pop()                                   # an opening that never began: replaced or cancelled
+        cur = None
+    live = cur is not None and _quest_end(cur) > now
+    new = qs.schedules().get(tid) or {}
+    if new.get("opens_at"):
+        o = float(new["opens_at"])
+        if cur is not None and (live and o <= now or abs(o - float(cur["opens_at"])) < 1):
+            cur.update(closes_at=new.get("closes_at"), late_until=new.get("late_until"))   # the same opening
+        else:
+            if live:
+                cur.update(closes_at=now, late_until=None)   # a later opening ends the one running now
+            ss.append(_quest_window(new))
+    elif live:
+        cur.update(closes_at=now, late_until=None)           # cleared while open: it ends now
+    room["sessions"] = ss
+    prac.write_json(_quest_rooms_path(prac), rooms)
+
+
+def _quest_session_of(sessions, ts):
+    found = sessions[0] if sessions else None
+    for s in sessions:
+        if float(s["opens_at"]) <= float(ts) + 0.06:   # stored times are rounded to 0.1 s
+            found = s
+    return found
+
+
+def _quest_review_options(prac, tid, rooms=None):
+    got = ((rooms if rooms is not None else _quest_rooms(prac)).get(tid) or {}).get("review") or {}
+    return {w: {k: bool((got.get(w) or {}).get(k, QUEST_REVIEW_DEFAULT[w][k])) for k in QUEST_REVIEW_ITEMS} for w in ("open", "closed")}
+
+
+def _quest_legacy(prac):
+    """What runs.json kept of the quest checks made before the answers were stored, copied once (the first time it is
+    needed after this change), so that later openings do not add to it: {taken_at, users: {user: {puzzle: {...}}}}."""
+    path = prac.var() / "quest-legacy.json"
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        mtime = None
+    if mtime is not None and _quest_legacy_cache.get("mtime") == mtime:
+        return _quest_legacy_cache["d"]
+    d = prac.read_json(path, {}) if mtime is not None else {}
+    if not d:
+        users = {}
+        for info in STUDENTS.values():
+            keep = {}
+            for i, r in prac.runs(info["user"]).items():
+                if i.startswith("quest-") and isinstance(r, dict) and r.get("checks"):
+                    keep[i] = {k: r.get(k) for k in ("checks", "wrong", "fails", "best", "solved", "hint", "started", "attempt")}
+            if keep:
+                users[info["user"]] = keep
+        d = {"taken_at": time.time(), "users": users}
+        if not path.exists():
+            prac.write_json(path, d)
+        d = prac.read_json(path, {}) or d
+    try:
+        _quest_legacy_cache.update(d=d, mtime=path.stat().st_mtime)
+    except OSError:
+        pass
+    return d
+
+
+def _quest_sol_edit(qs, st):
+    """A right answer of a program puzzle, as the page would send it (from the private reference answer)."""
+    ed = qs.qk.empty_edit(st["stage"])
+    s = st.get("sol")
+    if s == "sorted-waits":
+        for i, p in enumerate(st["stage"]["procs"]):
+            w = sorted([k for k, line in enumerate(p["lines"]) if line["t"] == "wait"], key=lambda k: p["lines"][k]["s"])
+            ed["order"][i] = w + [k for k, line in enumerate(p["lines"]) if line["t"] != "wait"]
+        return ed
+    for t in s["tiles"]:
+        gap = ed["tiles"][t["p"]][t["g"]]
+        if not any(x.get("locked") and x["t"] == t["t"] and x["s"] == t["s"] for x in gap):
+            gap.append({"t": t["t"], "s": t["s"]})
+    for p in s.get("front") or []:
+        for gap in ed["tiles"][p]:
+            gap.sort(key=lambda x: 0 if x["s"] == "space" else 1)
+    ed["init"].update(s["init"])
+    return ed
+
+
+def _quest_right_view(qs, st):
+    try:
+        if st["kind"] == "program":
+            return _quest_answer_view(qs, st, _quest_sol_edit(qs, st))
+        if st["kind"] == "predict":
+            return _quest_answer_view(qs, st, {"values": [qs.qk.race_value(st["start"], st["adds"], o) for o in st["orders"]]})
+        if st["kind"] == "classify":
+            return _quest_answer_view(qs, st, {"bins": ["yes" if c["k"] == "cycle" else "no" for c in st["cards"]]})
+    except (KeyError, TypeError, ValueError, IndexError):
+        pass
+    return None
+
+
+def _quest_puzzles(qs, mod):
+    tid = mod.TOPIC["id"]
+    return [(li, sg, qs.sid(tid, lv["id"], sg)) for li, lv in enumerate(mod.LEVELS) for sg in (1, 2)]
+
+
+def _quest_review(prac, qs, mod, user, now, session=None, only=None, full=True, ledger=None, rooms=None):
+    """A student's attempts in one room, and one attempt in full: {attempts, attempt, summary, questions}.
+    session: the opening's id (None: the latest the student took part in). only: one puzzle id (the board's responses).
+    full: False for the summary only. Nothing is filtered here: _quest_review_for_student does that."""
+    tid = mod.TOPIC["id"]
+    pre = "quest-%s-" % tid
+    sessions = _quest_sessions(prac, qs, tid, now, rooms)
+    lines = sorted((a for a in _quest_answers(prac, user) if str(a.get("id", "")).startswith(pre)), key=lambda a: float(a.get("ts", 0)))
+    led = [e for e in (ledger if ledger is not None else prac.ledger())
+           if e.get("user") == user and e.get("kind") == "clear" and str(e.get("sid", "")).startswith(pre)]
+    leg_d = _quest_legacy(prac)
+    leg = {i: r for i, r in ((leg_d.get("users") or {}).get(user) or {}).items() if i.startswith(pre)}
+    leg_s = _quest_session_of(sessions, QUEST_ANSWERS_FROM) if leg and sessions else None
+    if leg_s is not None and not (float(leg_s["opens_at"]) <= QUEST_ANSWERS_FROM):
+        leg_s = None
+    per = {s["id"]: {"lines": [], "led": []} for s in sessions}
+    for a in lines:
+        s = _quest_session_of(sessions, a.get("session") or a.get("ts", 0))
+        if s is not None:
+            per[s["id"]]["lines"].append(a)
+    for e in led:
+        s = _quest_session_of(sessions, e.get("ts", 0))
+        if s is not None:
+            per[s["id"]]["led"].append(e)
+    taken = [s for s in sessions if per[s["id"]]["lines"] or per[s["id"]]["led"] or (leg_s is not None and s["id"] == leg_s["id"])]
+    puzzles = _quest_puzzles(qs, mod)
+    runs = prac.runs(user)
+    cleared_before, attempts, out = set(), [], None
+    best_before = {}      # puzzle -> (stars, attempt number) carried into later attempts
+    for n, s in enumerate(taken, 1):
+        p = per[s["id"]]
+        is_leg = leg_s is not None and s["id"] == leg_s["id"]
+        qrows, stars_sum, cleared, xp = [], 0, 0, 0
+        for e in sorted(p["led"], key=lambda e: e.get("ts", 0)):
+            if e["sid"] not in cleared_before:
+                cleared_before.add(e["sid"])
+                xp += prac.first_clear_xp(int(e.get("base", 0)), "quest", int(e.get("hints", 0)), bool(e.get("late")), False)
+        times = [float(a["ts"]) for a in p["lines"]] + [float(e["ts"]) for e in p["led"]]
+        for li, sg, pid in puzzles:
+            if only and pid != only:
+                continue
+            steps = [a for a in p["lines"] if a.get("id") == pid]
+            q = {"n": 2 * li + sg, "id": pid, "level": li, "stage": sg, "steps": steps, "legacy": None}
+            right = [a for a in steps if a.get("ok")]
+            stars = max([int(a.get("stars", 0)) for a in right] or [0])
+            solved = bool(right)
+            if is_leg and pid in leg:
+                r = leg[pid]
+                before = sum(1 for a in lines if a.get("id") == pid and float(a.get("ts", 0)) <= float(leg_d.get("taken_at", 0)))
+                reasons = dict((r.get("fails") or {}))
+                for a in lines:
+                    if a.get("id") == pid and not a.get("ok") and float(a.get("ts", 0)) <= float(leg_d.get("taken_at", 0)):
+                        for k in list(reasons):
+                            if k.endswith(": " + (a.get("msg") or "")) or k == (a.get("msg") or "") + ": ":
+                                reasons[k] = int(reasons[k]) - 1
+                                if reasons[k] <= 0:
+                                    del reasons[k]
+                                break
+                early = [e for e in p["led"] if e.get("sid") == pid and float(e.get("ts", 0)) < QUEST_ANSWERS_FROM
+                         and not any(a.get("ok") and abs(float(a.get("ts", 0)) - float(e["ts"])) < 2 for a in steps)]   # a solve with no stored line
+                q["legacy"] = {"not_stored": max(0, int(r.get("checks") or 0) - before),
+                               "reasons": sorted(([k.split(": ", 1)[-1] or k, int(v)] for k, v in reasons.items()), key=lambda x: -x[1]),
+                               "solved_ts": early[0]["ts"] if early else None, "stars": int(early[0].get("stars", 0)) if early else 0,
+                               "hint": bool(r.get("hint"))}
+                if early:
+                    solved = True
+                    stars = max(stars, int(r.get("best") or 0), int(early[0].get("stars", 0)))
+                elif solved:
+                    stars = max(stars, int(r.get("best") or 0))
+                if not q["legacy"]["not_stored"] and not early:
+                    q["legacy"] = None
+            carried = best_before.get(pid)
+            if solved:
+                q["state"] = "correct"
+            elif steps or (q["legacy"] and q["legacy"]["not_stored"]):
+                q["state"] = "incorrect"
+            else:
+                q["state"] = "none"
+            if carried and q["state"] != "correct":
+                q["carried_from"] = carried[1]
+                q["state"] = "carried" if q["state"] == "none" else q["state"]
+                stars = max(stars, carried[0])
+            q["stars"] = stars
+            q["hint"] = any(a.get("hint") for a in steps) or bool(q["legacy"] and q["legacy"]["hint"])
+            q["late"] = any(a.get("late") for a in right)
+            stars_sum += stars
+            cleared += 1 if solved or carried else 0
+            qrows.append(q)
+            if solved and (not carried or stars > carried[0]):
+                best_before[pid] = (stars, n)
+        if is_leg:
+            times += [float(r["started"]) for r in leg.values() if r.get("started") and float(r["started"]) >= float(s["opens_at"])]
+        ended = _quest_end(s) <= now or s is not sessions[-1]
+        a_row = {"n": n, "session": s["id"], "opens_at": s["opens_at"], "closes_at": s.get("closes_at"), "late_until": s.get("late_until"),
+                 "state": "finished" if ended else "in progress", "stars": stars_sum, "max_stars": 3 * len(puzzles) if not only else 3,
+                 "cleared": cleared, "total": len(puzzles) if not only else 1, "xp": xp,
+                 "started": min(times) if times else None, "last": max(times) if times else None}
+        attempts.append(a_row)
+        if (session is not None and abs(float(session) - s["id"]) < 0.5) or (session is None and s is taken[-1]):
+            out = {"attempt": a_row, "questions": qrows}
+    if out is None:
+        return {"attempts": attempts, "attempt": None, "questions": []}
+    if not full:   # the board's Results: each puzzle's state and stars only
+        return {"attempts": attempts, "attempt": out["attempt"],
+                "questions": [{"id": q["id"], "n": q["n"], "state": q["state"], "stars": q["stars"]} for q in out["questions"]]}
+    # the puzzles themselves: each set of values a step used (and the one in use now), the explanation and a right answer
+    for q in out["questions"]:
+        lv, sg = q["level"], q["stage"]
+        used = sorted({int(a.get("attempt", 1)) for a in q["steps"]} or {int((runs.get(q["id"]) or {}).get("attempt", 1))})
+        q["values"], q["now_values"] = {}, used[-1]
+        for att in used:
+            st = qs.stage_for(mod, lv, sg, user, att - 1)
+            q["values"][str(att)] = qs.public(st)
+            if att == used[-1]:
+                q["general"] = (st.get("hint") or {}).get("text", "")
+                q["right"] = _quest_right_view(qs, st)
+        q["level_title"] = mod.LEVELS[lv]["title"]
+        q["steps"] = [{"n": k, "ts": a.get("ts"), "ok": bool(a.get("ok")), "stars": int(a.get("stars", 0)), "msg": a.get("msg", ""),
+                       "attempt": int(a.get("attempt", 1)), "again": bool(a.get("again")), "hint": bool(a.get("hint")),
+                       "late": bool(a.get("late")), "answer": a.get("answer")} for k, a in enumerate(q["steps"], 1)]
+    return {"attempts": attempts, "attempt": out["attempt"], "questions": out["questions"], "answers_from": QUEST_ANSWERS_FROM}
+
+
+def _quest_strip_rights(view):
+    if isinstance(view, dict) and view.get("rows") and view.get("kind") in ("predict", "classify"):
+        view = dict(view, rows=[{k: v for k, v in r.items() if k != "right"} for r in view["rows"]])
+    return view
+
+
+def _quest_review_for_student(rv, opts):
+    """What a student may see of their own attempt, by the room's review options (opts: one column of them)."""
+    a = rv.get("attempt")
+    for x in rv.get("attempts") or []:
+        if not opts["marks"]:
+            for k in ("stars", "max_stars", "xp"):
+                x.pop(k, None)
+    for q in rv.get("questions") or []:
+        if not opts["right"]:
+            q.pop("right", None)
+        if not opts["general"]:
+            q.pop("general", None)
+        if not opts["marks"]:
+            q.pop("stars", None)
+            if q.get("legacy"):
+                q["legacy"].pop("stars", None)
+        if not opts["correct"]:
+            q["state"] = {"correct": "answered", "incorrect": "answered", "carried": "answered earlier"}.get(q["state"], q["state"])
+            if q.get("legacy"):
+                q["legacy"].pop("solved_ts", None)
+        if not opts["specific"] and q.get("legacy"):
+            q["legacy"].pop("reasons", None)
+        for s in q.get("steps") or []:
+            if not opts["attempt"]:
+                s.pop("answer", None)
+            elif not opts["correct"]:
+                s["answer"] = _quest_strip_rights(s.get("answer"))
+            if not opts["correct"]:
+                s.pop("ok", None)
+            if not opts["marks"]:
+                s.pop("stars", None)
+            if not opts["specific"]:
+                s.pop("msg", None)
+    rv["options"] = opts
+    return rv
+
+
 def _quest_progress(prac, qs, mod, user, st=None):
     runs = prac.runs(user)
     st = st or prac.standings(prac.ledger(), prac.all_metas()).get(user) or prac.empty_standing()
@@ -4244,14 +4563,18 @@ def route_practice_quests():
     now = time.time()
     st = prac.standings(prac.ledger(), prac.all_metas()).get(user) or prac.empty_standing()
     out = []
+    ledger, rooms = prac.ledger(), _quest_rooms(prac)
     for tid, mod in qs.catalog().items():
         lv = _quest_progress(prac, qs, mod, user, st)
+        when = "open" if qs.room_state(tid, now)["state"] in ("open", "late") else "closed"
+        opts = _quest_review_options(prac, tid, rooms)[when]
+        attempts = _quest_review_for_student(_quest_review(prac, qs, mod, user, now, full=False, ledger=ledger, rooms=rooms), opts)["attempts"]
         done = sum(1 for x in lv for s in x["stages"].values() if s["cleared"])
         xp = sum(s["xp"] for x in lv for s in x["stages"].values() if s["cleared"])
         out.append({"id": tid, "title": mod.TOPIC["title"], "lecture": mod.TOPIC.get("lecture", ""), "page": mod.TOPIC["page"],
                     "schedule": _quest_schedule_view(qs.room_state(tid, now)), "closed_why": _quest_closed(common, qs, tid, now), "cleared": done,
                     "total": 2 * len(lv), "levels": len(lv), "stars": sum(s["best"] for x in lv for s in x["stages"].values()),
-                    "max_stars": 6 * len(lv)})
+                    "max_stars": 6 * len(lv), "attempts": attempts})
     return jsonify({"quests": out, "now": now, "me": {"id": _USER_TO_SID.get(user, ""), "user": user}})
 
 
@@ -4410,6 +4733,7 @@ def route_practice_quest_check():
     i = qs.sid(tid, mod.LEVELS[level]["id"], stage)
     metas = prac.all_metas()
     award = None
+    _quest_legacy(prac)   # the counts kept before answers were stored, copied before this check adds to them
     with prac.locked():
         runs = prac.runs(user)
         r = runs.get(i)
@@ -4459,13 +4783,21 @@ def route_practice_quest_check():
         runs.setdefault(qs.room_sid(tid), {}).update(last={"id": i, "ok": bool(res["ok"]), "msg": msg, "ts": round(now, 1),
                                                           "stars": int(res.get("stars", 0)) if res["ok"] else 0})
         prac.save_runs(user, runs)
-        if not again:   # a solved stage checked again is not recorded (no wait on it: it would only fill the file)
-            _quest_record_answer(prac, user, {
-                "id": i, "level": level, "stage": stage, "attempt": int(r.get("attempt", 1)), "ts": round(now, 1),
-                "ok": bool(res["ok"]), "stars": int(res.get("stars", 0)) if res["ok"] else 0,
-                "msg": "" if res["ok"] else (res.get("msg") or res.get("kind") or "")[:200], "hint": bool(r.get("hint")),
-                "late": bool(award and award.get("late")), "answer": _quest_answer_view(qs, st, _practice_body().get("answer")),
-                "raw": _quest_raw(qs, st, _practice_body().get("answer"))})
+        raw = _quest_raw(qs, st, _practice_body().get("answer"))
+        keep = True
+        if again:   # a solved puzzle checked again (no wait on it): kept unless it repeats the last answer, up to a cap
+            prev = [a for a in _quest_answers(prac, user) if a.get("id") == i and int(a.get("attempt", 1)) == int(r.get("attempt", 1))]
+            keep = not (prev and prev[-1].get("raw") == raw) and sum(1 for a in prev if a.get("again")) < QUEST_AGAIN_CAP
+        if keep:
+            sess = _quest_session_of(_quest_sessions(prac, qs, tid, now), now)
+            rec = {"id": i, "level": level, "stage": stage, "attempt": int(r.get("attempt", 1)), "ts": round(now, 1),
+                   "ok": bool(res["ok"]), "stars": int(res.get("stars", 0)) if res["ok"] else 0,
+                   "msg": "" if res["ok"] else (res.get("msg") or res.get("kind") or "")[:200], "hint": bool(r.get("hint")),
+                   "late": bool(award and award.get("late")), "answer": _quest_answer_view(qs, st, _practice_body().get("answer")),
+                   "raw": raw, "session": sess["id"] if sess else None}
+            if again:
+                rec["again"] = True
+            _quest_record_answer(prac, user, rec)
     return jsonify({"result": res, "award": award, "run": _quest_run_view(qs, r, now)})
 
 
@@ -4523,9 +4855,12 @@ def route_admin_practice_quests():
             puzzles.append({"id": i, "level": lid, "stage": qs.STAGE_NAME[sg], "started": s["started"], "solved": s["solved"],
                             "wrong_avg": round(s["wrong"] / s["started"], 1) if s["started"] else None, "hints": s["hints"],
                             "top_fail": top[0][0] if top else "", "top_fail_n": top[0][1] if top else 0})
+        rooms = _quest_rooms(prac)
         out.append({"id": tid, "title": mod.TOPIC["title"], "lecture": mod.TOPIC.get("lecture", ""), "page": mod.TOPIC["page"],
                     "schedule": qs.room_state(tid, now), "levels": [{"id": lv["id"], "title": lv["title"]} for lv in mod.LEVELS],
-                    "puzzles": puzzles, "students": students})
+                    "puzzles": puzzles, "students": students, "sessions": _quest_sessions_view(prac, qs, tid, now, rooms),
+                    "review": _quest_review_options(prac, tid, rooms)})
+    _quest_legacy(prac)
     return jsonify({"quests": out, "errors": qs.errors(), "now": now})
 
 
@@ -4614,6 +4949,152 @@ def route_admin_practice_quests_view():
                     "levels": _quest_progress(prac, qs, mod, user), "run": _quest_run_view(qs, run, now), "now": now})
 
 
+def _quest_room_info(mod):
+    return {"id": mod.TOPIC["id"], "title": mod.TOPIC["title"], "lecture": mod.TOPIC.get("lecture", ""), "page": mod.TOPIC["page"],
+            "levels": [{"id": lv["id"], "title": lv["title"]} for lv in mod.LEVELS]}
+
+
+def _quest_session_arg():
+    try:
+        v = request.args.get("session", "")
+        return float(v) if v else None
+    except ValueError:
+        return None
+
+
+def _quest_sessions_view(prac, qs, tid, now, rooms=None):
+    ss = _quest_sessions(prac, qs, tid, now, rooms)
+    return [dict(s, n=k, state="finished" if _quest_end(s) <= now or k < len(ss) else "in progress") for k, s in enumerate(ss, 1)]
+
+
+@app.route("/api/practice/quests/review")
+@auth_required
+def route_practice_quests_review():
+    """A student's own attempt in a quiz room (quiz-review.html): ?topic=&session=<opening id, or none for the latest>.
+    Only what the room's review options allow now (one column while the room is open, the other after it closes)."""
+    common, prac, qs = _quest_mods()
+    if not qs:
+        return jsonify({"error": "Lecture quests are not installed on this server."}), 503
+    user, err = _practice_target()
+    if err:
+        return jsonify({"error": err[0]}), err[1]
+    mod = qs.catalog().get(request.args.get("topic", ""))
+    if not mod:
+        return jsonify({"error": "Unknown quest."}), 404
+    tid, now = mod.TOPIC["id"], time.time()
+    rooms = _quest_rooms(prac)
+    when = "open" if qs.room_state(tid, now)["state"] in ("open", "late") else "closed"
+    rv = _quest_review(prac, qs, mod, user, now, session=_quest_session_arg(), rooms=rooms)
+    rv = _quest_review_for_student(rv, _quest_review_options(prac, tid, rooms)[when])
+    sid_student = _USER_TO_SID[user]
+    return jsonify(dict(rv, student={"id": sid_student, "name": STUDENTS[sid_student]["name"]}, room=_quest_room_info(mod),
+                        when=when, teacher=False, now=now))
+
+
+@app.route("/api/admin/practice/quests/review")
+@admin_required
+def route_admin_practice_quests_review():
+    """One student's attempt in full, for the instructor (quiz-review.html?student=): ?topic=&student=<id>&session=."""
+    common, prac, qs = _quest_mods()
+    if not qs:
+        return jsonify({"error": "Lecture quests are not installed on this server."}), 503
+    mod = qs.catalog().get(request.args.get("topic", ""))
+    if not mod:
+        return jsonify({"error": "Unknown quest."}), 404
+    student = request.args.get("student", "")
+    if student not in STUDENTS:
+        return jsonify({"error": "Unknown student."}), 404
+    tid, now = mod.TOPIC["id"], time.time()
+    rooms = _quest_rooms(prac)
+    rv = _quest_review(prac, qs, mod, STUDENTS[student]["user"], now, session=_quest_session_arg(), rooms=rooms)
+    rv["options"] = {k: True for k in QUEST_REVIEW_ITEMS}
+    return jsonify(dict(rv, student={"id": student, "name": STUDENTS[student]["name"]}, room=_quest_room_info(mod),
+                        sessions=_quest_sessions_view(prac, qs, tid, now, rooms), teacher=True, now=now))
+
+
+@app.route("/api/admin/practice/quests/results")
+@admin_required
+def route_admin_practice_quests_results():
+    """The quiz board's Results, like Moodle's grades report: one row per student who took part in an opening of the
+    room (?topic=&session=; the latest opening when none is given), with each puzzle's state and stars."""
+    common, prac, qs = _quest_mods()
+    if not qs:
+        return jsonify({"error": "Lecture quests are not installed on this server."}), 503
+    mod = qs.catalog().get(request.args.get("topic", ""))
+    if not mod:
+        return jsonify({"error": "Unknown quest."}), 404
+    tid, now = mod.TOPIC["id"], time.time()
+    rooms, ledger = _quest_rooms(prac), prac.ledger()
+    sessions = _quest_sessions_view(prac, qs, tid, now, rooms)
+    want = _quest_session_arg()
+    s = next((x for x in sessions if want is not None and abs(x["id"] - want) < 0.5), sessions[-1] if sessions else None)
+    rows = []
+    if s is not None:
+        for sid_student, info in sorted(STUDENTS.items()):
+            rv = _quest_review(prac, qs, mod, info["user"], now, session=s["id"], full=False, ledger=ledger, rooms=rooms)
+            if rv["attempt"] and abs(rv["attempt"]["session"] - s["id"]) < 0.5:
+                rows.append(dict(rv["attempt"], student=sid_student, name=STUDENTS[sid_student]["name"], attempts=len(rv["attempts"]),
+                                 puzzles=rv["questions"]))
+    return jsonify({"room": _quest_room_info(mod), "sessions": sessions, "session": s["id"] if s else None, "rows": rows,
+                    "students": len(STUDENTS), "now": now})
+
+
+@app.route("/api/admin/practice/quests/responses")
+@admin_required
+def route_admin_practice_quests_responses():
+    """Every student's response to one puzzle in one opening, like Moodle's responses report:
+    ?topic=&puzzle=<exercise id>&session=."""
+    common, prac, qs = _quest_mods()
+    if not qs:
+        return jsonify({"error": "Lecture quests are not installed on this server."}), 503
+    mod = qs.catalog().get(request.args.get("topic", ""))
+    if not mod:
+        return jsonify({"error": "Unknown quest."}), 404
+    tid, now = mod.TOPIC["id"], time.time()
+    puzzle = request.args.get("puzzle", "")
+    if puzzle not in {pid for _l, _s, pid in _quest_puzzles(qs, mod)}:
+        return jsonify({"error": "Unknown puzzle."}), 404
+    rooms, ledger = _quest_rooms(prac), prac.ledger()
+    sessions = _quest_sessions_view(prac, qs, tid, now, rooms)
+    want = _quest_session_arg()
+    s = next((x for x in sessions if want is not None and abs(x["id"] - want) < 0.5), sessions[-1] if sessions else None)
+    rows = []
+    if s is not None:
+        for sid_student, info in sorted(STUDENTS.items()):
+            rv = _quest_review(prac, qs, mod, info["user"], now, session=s["id"], only=puzzle, ledger=ledger, rooms=rooms)
+            if rv["attempt"] and abs(rv["attempt"]["session"] - s["id"]) < 0.5 and rv["questions"]:
+                rows.append({"student": sid_student, "name": STUDENTS[sid_student]["name"], "attempt": rv["attempt"]["n"],
+                             "question": rv["questions"][0]})
+    return jsonify({"room": _quest_room_info(mod), "sessions": sessions, "session": s["id"] if s else None, "puzzle": puzzle,
+                    "rows": rows, "now": now})
+
+
+@app.route("/api/admin/practice/quests/review-options", methods=["POST"])
+@admin_required
+def route_admin_practice_quests_review_options():
+    """What students may see when they review an attempt: {topic, open: {item: bool}, closed: {item: bool}}, items
+    attempt, correct, marks, specific, general, right (Moodle's review options)."""
+    common, prac, qs = _quest_mods()
+    if not qs:
+        return jsonify({"error": "Lecture quests are not installed on this server."}), 503
+    body = _practice_body()
+    tid = str(body.get("topic", ""))
+    if tid not in qs.catalog():
+        return jsonify({"error": "Unknown quest."}), 404
+    got = {}
+    for w in ("open", "closed"):
+        col = body.get(w)
+        if not isinstance(col, dict) or any(not isinstance(col.get(k), bool) for k in QUEST_REVIEW_ITEMS):
+            return jsonify({"error": "Send every review option as true or false."}), 400
+        got[w] = {k: col[k] for k in QUEST_REVIEW_ITEMS}
+    with prac.locked():
+        rooms = _quest_rooms(prac)
+        room = rooms.setdefault(tid, {})
+        room.update(review=got, review_by=request._session["username"], review_at=time.time())  # type: ignore
+        prac.write_json(_quest_rooms_path(prac), rooms)
+    return jsonify({"review": _quest_review_options(prac, tid)})
+
+
 @app.route("/api/admin/practice/quests/schedule", methods=["POST"])
 @admin_required
 def route_admin_practice_quests_schedule():
@@ -4626,10 +5107,13 @@ def route_admin_practice_quests_schedule():
     if tid not in qs.catalog():
         return jsonify({"error": "Unknown quest."}), 404
     with prac.locked():
+        now = time.time()
+        old = dict(qs.schedules().get(tid) or {})
         try:
-            st = qs.set_schedule(tid, body, time.time(), request._session["username"])  # type: ignore
+            st = qs.set_schedule(tid, body, now, request._session["username"])  # type: ignore
         except ValueError as e:
             return jsonify({"error": str(e)}), 400
+        _quest_log_schedule(prac, qs, tid, old, now)   # each opening is an attempt in the review
     return jsonify({"schedule": st})
 
 

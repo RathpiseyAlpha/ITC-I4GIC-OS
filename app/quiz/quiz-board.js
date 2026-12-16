@@ -1,6 +1,8 @@
 /* Quiz board for the instructor: each lecture quiz room's session (when it opens and closes, and an optional half-XP
    window after closing), who is in the room now, every student's stars and each puzzle's numbers. Every route checks the
-   admin role on the server: GET /api/admin/practice/quests, POST /api/admin/practice/quests/schedule. */
+   admin role on the server: GET /api/admin/practice/quests, POST /api/admin/practice/quests/schedule,
+   GET /api/admin/practice/quests/results (the Results section) and POST /api/admin/practice/quests/review-options.
+   Answers are reviewed on quiz-review.html (an attempt, like a Moodle quiz review, or every response to one puzzle). */
 (function () {
     'use strict';
     var API = ((typeof CONFIG !== 'undefined' && CONFIG.server && CONFIG.server.url) || '').replace(/\/+$/, '');
@@ -10,7 +12,7 @@
     var T = window.QuizTime;
     var token = sessionStorage.getItem('authToken') || '';
     var data = null, editing = false, lastState = '', drawnKey = '';
-    var shownAns = {};   // per room: the answers on show {by: 'student' | 'puzzle', key, label, json}
+    var results = {};    // per room: the Results section {session, json, rows, sessions, err}
     var LABEL = { open: 'OPEN', late: 'HALF XP', scheduled: 'SCHEDULED', closed: 'CLOSED', none: 'NO SESSION' };
 
     function $(id) { return document.getElementById(id); }
@@ -54,9 +56,9 @@
             $('app').classList.remove('hidden');
             // the forms are drawn again only when a schedule changes (and nobody is typing in one: a focused field, not
             // a button just pressed); otherwise only the heads and the tables, so an open or closed section stays as it is
-            var a = document.activeElement, inForm = a && a.matches && a.matches('form.sched input');
+            var a = document.activeElement, inForm = a && a.matches && a.matches('form.sched input, form.revopts input');
             if (!drawnKey || (key() !== drawnKey && !editing && !inForm)) draw(); else drawTables();
-            Object.keys(shownAns).forEach(function (id) { loadAnswers(id, shownAns[id]); });
+            loadResults();
         }).catch(function (err) {
             if (err.status === 401) { sessionStorage.removeItem('authToken'); toPortal(); }
             else if (err.status === 403) notInstructor('Only the instructor can open the quiz board.');
@@ -97,6 +99,9 @@
             (sch.set_by ? '<p class="hint">Last set by ' + esc(sch.set_by) + ', ' + esc(T.when(sch.set_at)) + '.</p>' : '') +
             '</form>';
     }
+    function reviewUrl(x, o) {
+        return 'quiz-review.html?room=' + encodeURIComponent(x.id) + Object.keys(o).map(function (k) { return '&' + k + '=' + encodeURIComponent(o[k]); }).join('') + qs().replace('?', '&');
+    }
     function studentsHtml(x) {
         if (!x.students.length) return '<p class="muted">Nobody has played this room yet.</p>';
         var cell = function (s, l) {
@@ -109,8 +114,8 @@
         return '<div class="tbl-wrap"><table class="tbl tbl-stack"><thead><tr><th>Student</th><th>Room</th>' +
             x.levels.map(function (l, i) { return '<th class="num" title="' + esc(l.title) + '">L' + (i + 1) + '</th>'; }).join('') + '<th class="num">★</th></tr></thead><tbody>' +
             x.students.map(function (s) {
-                return '<tr><td class="wide"><button class="linkbtn" type="button" data-ans="student" data-key="' + esc(s.id) + '" data-label="' + esc(s.id + ' ' + s.name) + '" title="Show this student\'s answers">' +
-                    esc(s.id) + ' <span class="muted">answers ▸</span></button><br><span class="muted">' + esc(s.name) + '</span></td><td data-label="Room">' +
+                return '<tr><td class="wide"><button class="linkbtn" type="button" data-view="' + esc(reviewUrl(x, { student: s.id })) + '" title="Review this student\'s latest attempt">' +
+                    esc(s.id) + ' <span class="muted">review ▸</span></button><br><span class="muted">' + esc(s.name) + '</span></td><td data-label="Room">' +
                     (s.connected ? (s.locked ? '<span class="st-bad">locked</span>' : '<span class="st-ok">in</span>') : '<span class="muted">away</span>') + '</td>' +
                     x.levels.map(function (l) { return cell(s, l); }).join('') + '<td class="num" data-label="★">' + total(s) + '</td></tr>';
             }).join('') + '</tbody></table></div><p class="hint">Each level shows try / solve stars (0 to 3). ' +
@@ -149,21 +154,98 @@
                 return '<tr><td class="wide nw"><b>' + esc(s.id) + '</b><br><span class="muted">' + esc(s.name) + '</span></td><td class="nw" data-label="Room">' + room + '</td>' +
                     '<td data-label="Now on">' + on + '</td><td class="wide msg" data-label="Last check">' + last + '</td><td class="nw" data-label="Wait">' + wait + '</td>' +
                     '<td class="wide acts-cell"><button class="btn btn-tool" type="button" data-view="' + esc(viewUrl(x, s.id, s.at || (l && l.id) || '')) + '" title="Their puzzle and their last answer, read-only">their screen ↗</button> ' +
-                    '<button class="linkbtn" type="button" data-ans="student" data-key="' + esc(s.id) + '" data-label="' + esc(s.id + ' ' + s.name) + '">answers ▸</button></td></tr>';
+                    '<button class="linkbtn" type="button" data-view="' + esc(reviewUrl(x, { student: s.id })) + '">review ▸</button></td></tr>';
             }).join('') + '</tbody></table></div><p class="hint">"Now on" is the puzzle the student has open. "End the wait" ends a full-screen wait at once (it is the same wait as in the practice room).</p>';
     }
     function puzzlesHtml(x) {
         return '<div class="tbl-wrap"><table class="tbl tbl-stack"><thead><tr><th>Puzzle</th><th class="num">Started</th><th class="num">Solved</th><th class="num">Wrong checks (avg)</th><th class="num">Hints</th><th>Most common mistake</th></tr></thead><tbody>' +
             x.puzzles.map(function (p) {
-                return '<tr><td class="wide"><button class="linkbtn" type="button" data-ans="puzzle" data-key="' + esc(p.id) + '" data-label="' + esc(p.level + ' · ' + p.stage) + '" title="Show every student\'s answer to this puzzle">' +
-                    esc(p.level) + ' · ' + esc(p.stage) + ' <span class="muted">answers ▸</span></button></td><td class="num" data-label="Started">' + esc(p.started) + '</td><td class="num" data-label="Solved">' + esc(p.solved) + '</td>' +
+                return '<tr><td class="wide"><button class="linkbtn" type="button" data-view="' + esc(reviewUrl(x, { puzzle: p.id })) + '" title="Every student\'s response to this puzzle">' +
+                    esc(p.level) + ' · ' + esc(p.stage) + ' <span class="muted">responses ▸</span></button></td><td class="num" data-label="Started">' + esc(p.started) + '</td><td class="num" data-label="Solved">' + esc(p.solved) + '</td>' +
                     '<td class="num" data-label="Wrong">' + esc(p.wrong_avg == null ? '—' : p.wrong_avg) + '</td><td class="num" data-label="Hints">' + esc(p.hints) + '</td>' +
                     '<td class="wide" data-label="Most common mistake">' + (p.top_fail ? esc(p.top_fail) + ' <span class="muted">× ' + esc(p.top_fail_n) + '</span>' : '<span class="muted">—</span>') + '</td></tr>';
             }).join('') + '</tbody></table></div>';
     }
 
+    // ── Results: like Moodle's grades report, one row per student who took part in an opening of the room ──
+    var QSTATE = { correct: 'ok', carried: 'ok', incorrect: 'bad', none: 'none' };
+    function resultsHtml(x) {
+        var r = results[x.id];
+        if (!r || (!r.rows && !r.err)) return '<p class="muted">Loading…</p>';
+        if (r.err) return '<p class="err">' + esc(r.err) + '</p>';
+        if (!r.sessions.length) return '<p class="muted">This room has not been opened yet: each opening is one attempt.</p>';
+        var pickS = '<label class="res-pick">Opening <select class="input" data-res-session>' + r.sessions.map(function (s) {
+            return '<option value="' + esc(s.id) + '"' + (s.id === r.session ? ' selected' : '') + '>' + esc(s.n + ' · ' + T.when(s.opens_at) + ' · ' + s.state) + '</option>';
+        }).join('') + '</select></label>';
+        var names = [];
+        x.levels.forEach(function (l, i) { names.push('L' + (i + 1) + ' Try', 'L' + (i + 1) + ' Solve'); });
+        var rows = r.rows.map(function (s) {
+            var dots = '<div class="res-dots">' + s.puzzles.map(function (p) {
+                return '<span class="qbox ' + (QSTATE[p.state] || 'none') + '" title="' + esc(names[p.n - 1] + ': ' + p.state + (p.stars ? ', ' + p.stars + ' star(s)' : '')) + '">' + p.n + '</span>';
+            }).join('') + '</div>';
+            return '<tr><td class="wide"><button class="linkbtn" type="button" data-view="' + esc(reviewUrl(x, { student: s.student, session: r.session })) + '" title="Review this attempt">' +
+                esc(s.student) + ' <span class="muted">review ▸</span></button><br><span class="muted">' + esc(s.name) + '</span></td>' +
+                '<td data-label="Started">' + (s.started ? esc(T.clock(s.started, r.session)) : '—') + '</td>' +
+                '<td data-label="Time taken">' + (s.started && s.last ? esc(Math.max(1, Math.round((s.last - s.started) / 60))) + ' min' : '—') + '</td>' +
+                '<td class="num" data-label="Stars">' + esc(s.stars) + '<span class="muted">/' + esc(s.max_stars) + '</span></td>' +
+                '<td class="num" data-label="Cleared">' + esc(s.cleared) + '<span class="muted">/' + esc(s.total) + '</span></td>' +
+                '<td class="num" data-label="XP">' + esc(s.xp) + '</td><td class="wide" data-label="Puzzles">' + dots + '</td></tr>';
+        }).join('');
+        return '<div class="res-head">' + pickS + '<span class="muted">' + r.rows.length + ' of ' + esc(r.students) + ' students took part</span></div>' +
+            (r.rows.length ? '<div class="tbl-wrap"><table class="tbl tbl-stack res"><thead><tr><th>Student</th><th>Started</th><th>Time taken</th><th class="num">Stars</th><th class="num">Cleared</th><th class="num">XP</th><th>Puzzles 1–' + names.length + '</th></tr></thead><tbody>' +
+                rows + '</tbody></table></div>' : '<p class="muted">Nobody took part in this opening.</p>') +
+            '<p class="hint">One attempt is one opening of the room. Puzzles: <span class="st-ok">green</span> correct, <span class="st-bad">red</span> incorrect, grey not answered; ' +
+            'odd numbers are Try, even numbers Solve. Press a student to review the attempt, every check and answer.</p>';
+    }
+    function loadResults() {
+        if (!data) return;
+        data.quests.forEach(function (x) {
+            var r = results[x.id] || (results[x.id] = { session: '', json: '' });
+            api('/api/admin/practice/quests/results?topic=' + encodeURIComponent(x.id) + (r.session ? '&session=' + encodeURIComponent(r.session) : '')).then(function (d) {
+                if (results[x.id] !== r) return;
+                var j = JSON.stringify([d.rows, d.sessions, d.session]);
+                if (j === r.json && !r.err) return;   // nothing new: the table stays as it is (no jump while reading)
+                r.json = j; r.rows = d.rows; r.sessions = d.sessions; r.session = d.session; r.students = d.students; r.err = '';
+                var el = document.querySelector('[data-room="' + x.id + '"] [data-results]');
+                if (el) el.innerHTML = resultsHtml(x);
+            }).catch(function (err) {
+                r.err = err.message;
+                var el = document.querySelector('[data-room="' + x.id + '"] [data-results]');
+                if (el) el.innerHTML = resultsHtml(x);
+            });
+        });
+    }
+    document.addEventListener('change', function (e) {
+        var sel = e.target.closest && e.target.closest('[data-res-session]');
+        if (!sel) return;
+        var id = sel.closest('[data-room]').getAttribute('data-room');
+        results[id] = { session: Number(sel.value), json: '' };
+        sel.closest('[data-results]').innerHTML = resultsHtml(data.quests.filter(function (x) { return x.id === id; })[0]);
+        loadResults();
+    });
+
+    // ── Review options: what a student may see when reviewing an attempt (Moodle's review options) ──
+    var REVIEW = [['attempt', 'Their answers', 'each answer they sent, drawn as the puzzle'],
+        ['correct', 'Whether correct', 'right or wrong, and which values or cards were wrong'],
+        ['marks', 'Stars and XP', 'the marks of each puzzle and of the attempt'],
+        ['specific', 'The checker\'s reason', 'specific feedback: why a check was wrong'],
+        ['general', 'The explanation', 'general feedback: the puzzle\'s hint text'],
+        ['right', 'A right answer', 'one right answer, with the student\'s own values']];
+    function reviewHtml(x) {
+        var o = x.review || {};
+        var box = function (w, k, label) {
+            return '<td class="num" data-label="' + (w === 'open' ? 'While open' : 'After it closes') + '"><input type="checkbox" name="' + w + '-' + k + '" aria-label="' + esc(label + ', ' + (w === 'open' ? 'while the room is open' : 'after it closes')) + '"' + (o[w] && o[w][k] ? ' checked' : '') + '></td>';
+        };
+        return '<form class="revopts" data-topic="' + esc(x.id) + '"><div class="tbl-wrap"><table class="tbl tbl-stack"><thead><tr><th>Students may see</th><th class="num">While the room is open</th><th class="num">After it closes</th></tr></thead><tbody>' +
+            REVIEW.map(function (it) { return '<tr><td class="wide"><b>' + esc(it[1]) + '</b><br><span class="muted">' + esc(it[2]) + '</span></td>' + box('open', it[0], it[1]) + box('closed', it[0], it[1]) + '</tr>'; }).join('') +
+            '</tbody></table></div><p class="err hidden" role="alert"></p><div class="acts"><button class="btn btn-fill" type="submit">Save the review options</button>' +
+            '<button class="btn btn-tool" type="button" data-act="undo-review">Undo changes</button></div>' +
+            '<p class="hint">Students review their attempts from the Quiz rooms page; you always see everything. A student keeps their values when the room opens again, ' +
+            'so a right answer shown after it closes would still be right in the next opening. The half-XP window counts as open.</p></form>';
+    }
+
     function key() {
-        return data.quests.map(function (x) { var s = x.schedule; return [x.id, s.opens_at, s.closes_at, s.late_until, T.state(s)].join('|'); }).join();
+        return data.quests.map(function (x) { var s = x.schedule; return [x.id, s.opens_at, s.closes_at, s.late_until, T.state(s), JSON.stringify(x.review)].join('|'); }).join();
     }
     function draw() {
         var shown = {};   // which sections are open now, kept across the redraw
@@ -181,11 +263,12 @@
                 '<a class="btn btn-tool" href="' + esc(x.page) + '?room=' + esc(x.id) + qs().replace('?', '&') + '" target="_blank" rel="noopener">open the room page ↗</a></div>' +
                 '<div class="qr-top" data-head>' + headHtml(x) + '</div>' + formHtml(x) +
                 '<details data-sec="l"' + (shown[x.id + 'l'] === false ? '' : ' open') + '><summary>Live</summary><div data-live style="margin-top:10px">' + liveHtml(x) + '</div></details>' +
+                '<details data-sec="r"' + (shown[x.id + 'r'] === false ? '' : ' open') + '><summary>Results (attempts)</summary><div data-results style="margin-top:10px">' + resultsHtml(x) + '</div></details>' +
                 '<details data-sec="s"' + (shown[x.id + 's'] === false ? '' : ' open') + '><summary>Students</summary><div data-students style="margin-top:10px">' + studentsHtml(x) + '</div></details>' +
                 '<details data-sec="p"' + (shown[x.id + 'p'] ? ' open' : '') + '><summary>Puzzles</summary><div data-puzzles style="margin-top:10px">' + puzzlesHtml(x) + '</div></details>' +
-                '<div class="answers hidden" data-answers aria-live="polite"></div></section>';
+                '<details data-sec="o"' + (shown[x.id + 'o'] ? ' open' : '') + '><summary>Review options (what students see)</summary><div style="margin-top:10px">' + reviewHtml(x) + '</div></details>' +
+                '</section>';
         }).join('');
-        Object.keys(shownAns).forEach(drawAnswers);   // the panels on show, drawn again from what they hold
         lastState = data.quests.map(function (x) { return T.state(x.schedule); }).join();
         wire();
     }
@@ -201,73 +284,6 @@
         });
     }
 
-    // ── the answers students sent: one student's every check, or every student's latest check of one puzzle ──
-    function ansBody(v) {
-        if (!v) return '<p class="muted">This answer could not be read.</p>';
-        var mark = function (r) { return r.right ? '<span class="st-ok">✓</span>' : '<span class="st-bad">✗</span>'; };
-        if (v.kind === 'predict') return '<p class="muted">The counter starts at ' + esc(v.start) + '; ' + Object.keys(v.adds).map(function (k) { return esc(k) + ' adds ' + esc(v.adds[k]); }).join(', ') + '.</p>' +
-            '<ul class="ans-list">' + v.rows.map(function (r) { return '<li>' + mark(r) + ' order <code>' + esc(r.order) + '</code> → <b>' + esc(r.value) + '</b></li>'; }).join('') + '</ul>';
-        if (v.kind === 'classify') return '<ul class="ans-list">' + v.rows.map(function (r) {
-            return '<li>' + mark(r) + ' System ' + esc(r.card) + ': ' + (r.bin === 'yes' ? 'can deadlock' : 'cannot deadlock') + '</li>'; }).join('') + '</ul>';
-        var init = Object.keys(v.init || {}).map(function (k) { return '<code>' + esc(k) + ' = ' + (v.init[k] == null ? '?' : esc(v.init[k])) + '</code>'; }).join(' ');
-        return (init ? '<p class="ans-init">Starting values: ' + init + '</p>' : '') + '<div class="ans-procs">' + v.procs.map(function (p) {
-            return '<div class="ans-proc"><b>' + esc(p.name) + '</b>' + (p.loop ? ' <span class="muted">(loops)</span>' : '') + (p.repeat > 1 ? ' <span class="muted">× ' + esc(p.repeat) + '</span>' : '') +
-                '<ol>' + p.rows.map(function (r) { return '<li class="' + (r.tile ? 'add' : '') + (r.moved ? ' moved' : '') + '">' + esc(r.txt) + '</li>'; }).join('') + '</ol></div>';
-        }).join('') + '</div>';
-    }
-    function ansItem(a, by, n) {
-        var who = by === 'puzzle' ? '<b>' + esc(a.student) + '</b> <span class="muted">' + esc(a.name) + '</span>' : '<b>L' + esc(a.level) + ' ' + esc(a.title) + ' · ' + esc(a.stage) + '</b>';
-        var verdict = a.ok ? '<span class="st-ok">✓ right</span> <span style="color:var(--yellow)">' + '★'.repeat(a.stars || 0) + '</span>'
-            : '<span class="st-bad">✗ wrong</span> <span class="muted">' + esc(a.msg) + '</span>';
-        var tags = (a.attempt > 1 ? ' · new values #' + esc(a.attempt) : '') + (a.hint ? ' · 💡 hint used' : '') + (a.late ? ' · half XP' : '') + (n > 1 ? ' · ' + esc(n) + ' checks' : '');
-        var x = data.quests.filter(function (q) { return a.id.indexOf('quest-' + q.id + '-') === 0; })[0];
-        var link = x ? ' <button class="linkbtn" type="button" data-view="' + esc(viewUrl(x, a.student, a.id, a.ts)) + '">their screen ↗</button>' : '';
-        return '<article class="ans-item' + (a.ok ? ' ok' : ' bad') + '"><div class="ans-head">' + who + ' <span class="muted">' + esc(T.when(a.ts)) + tags + '</span>' + link + '</div>' +
-            '<div class="ans-verdict">' + verdict + '</div>' + ansBody(a.answer) + '</article>';
-    }
-    function earlierHtml(list, open) {   // runs.json's counts and reasons: every check, also those made before answers were stored
-        if (!list || !list.length) return '';
-        return '<details class="ans-earlier"' + (open ? ' open' : '') + '><summary>Wrong-answer reasons and counts, every check (' + list.length + ' puzzles)</summary>' +
-            '<p class="muted">This counts every check on each puzzle, also the ones made before answers were stored, when only these reasons were kept.</p>' +
-            list.map(function (e) {
-                return '<div class="ans-item' + (e.best ? ' ok' : ' bad') + '"><div class="ans-head"><b>L' + esc(e.level) + ' ' + esc(e.title) + ' · ' + esc(e.stage) + '</b> <span class="muted">' +
-                    e.fails.reduce(function (n, f) { return n + f[1]; }, 0) + ' wrong check(s)' + (e.hint ? ' · 💡 hint used' : '') + '</span> ' +
-                    (e.best ? '<span class="st-ok">✓ solved</span> <span style="color:var(--yellow)">' + '★'.repeat(e.best) + '</span>' : '<span class="st-bad">not solved</span>') + '</div>' +
-                    (e.fails.length ? '<ul class="ans-list">' + e.fails.map(function (f) { return '<li><span class="st-bad">✗ ×' + esc(f[1]) + '</span> ' + esc(f[0]) + '</li>'; }).join('') + '</ul>' : '') + '</div>';
-            }).join('') + '</details>';
-    }
-    function drawAnswers(id) {
-        var a = shownAns[id], box = document.querySelector('[data-room="' + id + '"] [data-answers]');
-        if (!box) return;
-        if (!a) { box.classList.add('hidden'); box.innerHTML = ''; return; }
-        var list = a.list || [], count = {};
-        if (a.by === 'puzzle') {   // each student's latest check, with how many they made
-            list = list.filter(function (x) { count[x.student] = (count[x.student] || 0) + 1; return count[x.student] === 1; });
-        }
-        box.classList.remove('hidden');
-        box.innerHTML = '<div class="ans-top"><h4>Answers: ' + esc(a.label) + '</h4><span class="muted">' +
-            (a.by === 'puzzle' ? 'each student\'s latest check' : 'every check, newest first') + ' · updates by itself</span>' +
-            '<button class="btn btn-tool" type="button" data-ans-close>Close ✕</button></div>' +
-            '<p class="ans-key muted">In a program: <span class="k-add">green</span> = a tile the student placed, <span class="k-moved">blue</span> = a line they moved, white = the puzzle\'s own lines.</p>' +
-            (a.err ? '<p class="err">' + esc(a.err) + '</p>' : a.list == null ? '<p class="muted">Loading…</p>' :
-                list.length ? list.map(function (x) { return ansItem(x, a.by, count[x.student]); }).join('') :
-                '<p class="muted">No answers stored yet. Answers are stored from the moment this board was updated; checks sent before that were not.</p>') +
-            (a.by === 'student' && a.list ? earlierHtml(a.earlier, a.earlierOpen) : '');
-    }
-    function loadAnswers(id, a) {
-        var q2 = '?topic=' + encodeURIComponent(id) + '&' + a.by + '=' + encodeURIComponent(a.key);
-        return api('/api/admin/practice/quests/answers' + q2).then(function (d) {
-            if (shownAns[id] !== a) return;
-            var j = JSON.stringify([d.answers, d.earlier]);
-            if (j === a.json) return;   // nothing new: leave the panel as it is (no jump while reading)
-            a.json = j; a.list = d.answers; a.earlier = d.earlier || []; a.err = '';
-            drawAnswers(id);
-        }).catch(function (err) { if (shownAns[id] === a) { a.err = err.message; drawAnswers(id); } });
-    }
-    document.addEventListener('toggle', function (e) {   // keep "before answers were stored" open across redraws
-        var d = e.target, sec = d.classList && d.classList.contains('ans-earlier') && d.closest('[data-room]');
-        if (sec && shownAns[sec.getAttribute('data-room')]) shownAns[sec.getAttribute('data-room')].earlierOpen = d.open;
-    }, true);
     document.addEventListener('click', function (e) {
         var v = e.target.closest && e.target.closest('[data-view]');
         if (v) {   // not noopener: the new tab gets this tab's sign-in; a blocked pop-up opens it here instead
@@ -282,17 +298,6 @@
                 .catch(function (err) { u.disabled = false; job('error', 'error: ' + err.message); });
             return;
         }
-        var b = e.target.closest && e.target.closest('[data-ans], [data-ans-close]');
-        if (!b) return;
-        var sec = b.closest('[data-room]'), id = sec && sec.getAttribute('data-room');
-        if (!id) return;
-        if (b.hasAttribute('data-ans-close')) { delete shownAns[id]; drawAnswers(id); return; }
-        var a = { by: b.getAttribute('data-ans'), key: b.getAttribute('data-key'), label: b.getAttribute('data-label'), list: null, json: '' };
-        shownAns[id] = a;
-        drawAnswers(id);
-        loadAnswers(id, a);
-        var box = sec.querySelector('[data-answers]');
-        if (box && box.scrollIntoView) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
 
     function fail(f, msg) { var e = f.querySelector('.err'); e.textContent = msg; e.classList.toggle('hidden', !msg); }
@@ -309,6 +314,19 @@
         return ts && inp.value === T.toInput(ts) ? ts : T.fromInput(inp.value);
     }
     function wire() {
+        document.querySelectorAll('form.revopts').forEach(function (f) {
+            f.addEventListener('input', function () { editing = true; fail(f, ''); });
+            f.querySelector('[data-act="undo-review"]').addEventListener('click', function () { editing = false; draw(); });
+            f.addEventListener('submit', function (e) {
+                e.preventDefault();
+                var body = { topic: f.getAttribute('data-topic'), open: {}, closed: {} };
+                REVIEW.forEach(function (it) { ['open', 'closed'].forEach(function (w) { body[w][it[0]] = !!f.elements[w + '-' + it[0]].checked; }); });
+                job('busy', 'saving…');
+                api('/api/admin/practice/quests/review-options', body).then(function () {
+                    editing = false; drawnKey = ''; job('ok', 'Review options saved.'); return load();
+                }).catch(function (err) { fail(f, err.message); job('error', 'error: ' + err.message); });
+            });
+        });
         document.querySelectorAll('form.sched').forEach(function (f) {
             var topic = f.getAttribute('data-topic');
             // the room as the last refresh has it (not as it was when the form was drawn): its state and who is in it

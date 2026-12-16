@@ -78,6 +78,16 @@
             ? '<a class="btn btn-fill" href="' + room + '">Enter the room ▶</a>'
             : st === 'scheduled' ? '<button class="btn btn-go" type="button" disabled>Opens ' + esc(T.clock(sch.opens_at, t)) + '</button>' : '';
         var pct = x.total ? Math.round(100 * x.cleared / x.total) : 0;
+        // your attempts (one per opening of the room), each with a review, like Moodle's "summary of your previous attempts"
+        var atts = (x.attempts || []).slice().reverse();
+        var review = function (a) {
+            return 'quiz-review.html?room=' + encodeURIComponent(x.id) + '&amp;session=' + encodeURIComponent(a.session) + (q.get('api') ? '&amp;api=' + encodeURIComponent(API) : '');
+        };
+        var attHtml = atts.length ? '<div class="qr-att"><p class="label">Your attempts</p><ul>' + atts.map(function (a) {
+            return '<li><span><b>Attempt ' + esc(a.n) + '</b> · opened ' + esc(T.when(a.opens_at)) + ' · ' + (a.state === 'finished' ? 'finished' : 'in progress') +
+                (a.stars != null ? ' · <span class="stars">★ ' + esc(a.stars) + ' / ' + esc(a.max_stars) + '</span>' : '') + '</span>' +
+                '<a class="btn btn-tool" href="' + review(a) + '">Review ▸</a></li>';
+        }).join('') + '</ul></div>' : '';
         return '<article class="qr-card s-' + st + '" aria-label="' + esc(x.title) + ', ' + esc(LABEL[st]) + '">' +
             '<div class="qr-top"><span class="pill s-' + st + '"><span class="dotlive" aria-hidden="true"></span>' + esc(LABEL[st]) + '</span>' +
             (count ? '<span class="muted">' + count + '</span>' : '') + '</div>' +
@@ -86,6 +96,7 @@
             (blocked ? '<p class="note-off">' + esc(x.closed_why) + '</p>' : '') +
             '<div class="prog"><span>' + esc(x.cleared) + ' / ' + esc(x.total) + ' cleared</span><span class="bar" aria-hidden="true"><i style="width:' + pct + '%"></i></span>' +
             '<span class="stars" title="stars">★ ' + esc(x.stars) + ' / ' + esc(x.max_stars) + '</span></div>' +
+            attHtml +
             '<div class="acts">' + go + '<a class="btn btn-tool" href="' + esc(x.page) + '">' + (st === 'open' || st === 'late' ? 'Watch the examples' : 'Watch and practise (no XP)') + '</a></div>' +
             '</article>';
     }
