@@ -143,7 +143,7 @@
         var steps = qn.steps || [], L = qn.legacy, rows = '';
         if (L) {
             if (L.not_stored) {
-                rows += '<tr class="legacy"><td data-label="Step">·</td><td data-label="Time">before ' + esc(data.answers_from ? T.clock(data.answers_from) : 'answers were stored') + '</td><td class="wide" data-label="Action">' + L.not_stored + ' check(s): answers were not stored then' +
+                rows += '<tr class="legacy"><td data-label="Step">·</td><td data-label="Time">before ' + esc(data.answers_from ? T.clock(data.answers_from) : 'answers were stored') + '</td><td class="wide" data-label="Action">' + L.not_stored + ' wrong check(s): the answers were not stored then' +
                     (L.reasons && L.reasons.length ? '<ul class="rv-reasons">' + L.reasons.map(function (r) { return '<li><span class="st-bad">✗ ×' + esc(r[1]) + '</span> ' + esc(r[0]) + '</li>'; }).join('') + '</ul>' : '') +
                     '</td><td data-label="State"><span class="muted">—</span></td><td data-label="Stars"></td></tr>';
             }

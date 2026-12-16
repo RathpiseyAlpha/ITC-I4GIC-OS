@@ -4310,8 +4310,8 @@ def _quest_legacy(prac):
         for info in STUDENTS.values():
             keep = {}
             for i, r in prac.runs(info["user"]).items():
-                if i.startswith("quest-") and isinstance(r, dict) and r.get("checks"):
-                    keep[i] = {k: r.get(k) for k in ("checks", "wrong", "fails", "best", "solved", "hint", "started", "attempt")}
+                if i.startswith("quest-") and isinstance(r, dict):
+                    keep[i] = dict(r)
             if keep:
                 users[info["user"]] = keep
         d = {"taken_at": time.time(), "users": users}
@@ -4411,19 +4411,22 @@ def _quest_review(prac, qs, mod, user, now, session=None, only=None, full=True, 
             solved = bool(right)
             if is_leg and pid in leg:
                 r = leg[pid]
-                before = sum(1 for a in lines if a.get("id") == pid and float(a.get("ts", 0)) <= float(leg_d.get("taken_at", 0)))
-                reasons = dict((r.get("fails") or {}))
+                # runs.json keeps every wrong check's reason ("kind: message", cut at 160), over every set of values;
+                # the wrong checks stored since are taken off, what is left was never stored
+                reasons = {k: int(v) for k, v in (r.get("fails") or {}).items() if int(v) > 0}
                 for a in lines:
                     if a.get("id") == pid and not a.get("ok") and float(a.get("ts", 0)) <= float(leg_d.get("taken_at", 0)):
+                        m = a.get("msg") or ""
                         for k in list(reasons):
-                            if k.endswith(": " + (a.get("msg") or "")) or k == (a.get("msg") or "") + ": ":
-                                reasons[k] = int(reasons[k]) - 1
+                            rest = k.split(": ", 1)[-1]
+                            if rest == m or k == m + ": " or (len(k) >= 160 and m.startswith(rest)):
+                                reasons[k] -= 1
                                 if reasons[k] <= 0:
                                     del reasons[k]
                                 break
                 early = [e for e in p["led"] if e.get("sid") == pid and float(e.get("ts", 0)) < QUEST_ANSWERS_FROM
                          and not any(a.get("ok") and abs(float(a.get("ts", 0)) - float(e["ts"])) < 2 for a in steps)]   # a solve with no stored line
-                q["legacy"] = {"not_stored": max(0, int(r.get("checks") or 0) - before),
+                q["legacy"] = {"not_stored": sum(reasons.values()),
                                "reasons": sorted(([k.split(": ", 1)[-1] or k, int(v)] for k, v in reasons.items()), key=lambda x: -x[1]),
                                "solved_ts": early[0]["ts"] if early else None, "stars": int(early[0].get("stars", 0)) if early else 0,
                                "hint": bool(r.get("hint"))}
@@ -4473,6 +4476,8 @@ def _quest_review(prac, qs, mod, user, now, session=None, only=None, full=True, 
         lv, sg = q["level"], q["stage"]
         used = sorted({int(a.get("attempt", 1)) for a in q["steps"]} or {int((runs.get(q["id"]) or {}).get("attempt", 1))})
         q["values"], q["now_values"] = {}, used[-1]
+        run = runs.get(q["id"]) or {}
+        q["now_solved"] = used[-1] < int(run.get("attempt", 1)) or (used[-1] == int(run.get("attempt", 1)) and bool(run.get("solved")))
         for att in used:
             st = qs.stage_for(mod, lv, sg, user, att - 1)
             q["values"][str(att)] = qs.public(st)
@@ -4492,14 +4497,18 @@ def _quest_strip_rights(view):
     return view
 
 
-def _quest_review_for_student(rv, opts):
-    """What a student may see of their own attempt, by the room's review options (opts: one column of them)."""
-    a = rv.get("attempt")
+def _quest_review_for_student(rv, opts, when="closed"):
+    """What a student may see of their own attempt, by the room's review options (opts: one column of them). While the
+    room is open, a right answer and the explanation show only for a puzzle solved with the values on show (as Moodle shows
+    the right answer during an attempt only for a finished question): otherwise they would give answers and hints away."""
     for x in rv.get("attempts") or []:
         if not opts["marks"]:
             for k in ("stars", "max_stars", "xp"):
                 x.pop(k, None)
     for q in rv.get("questions") or []:
+        if when == "open" and not q.get("now_solved"):
+            q.pop("right", None)
+            q.pop("general", None)
         if not opts["right"]:
             q.pop("right", None)
         if not opts["general"]:
@@ -4568,7 +4577,7 @@ def route_practice_quests():
         lv = _quest_progress(prac, qs, mod, user, st)
         when = "open" if qs.room_state(tid, now)["state"] in ("open", "late") else "closed"
         opts = _quest_review_options(prac, tid, rooms)[when]
-        attempts = _quest_review_for_student(_quest_review(prac, qs, mod, user, now, full=False, ledger=ledger, rooms=rooms), opts)["attempts"]
+        attempts = _quest_review_for_student(_quest_review(prac, qs, mod, user, now, full=False, ledger=ledger, rooms=rooms), opts, when)["attempts"]
         done = sum(1 for x in lv for s in x["stages"].values() if s["cleared"])
         xp = sum(s["xp"] for x in lv for s in x["stages"].values() if s["cleared"])
         out.append({"id": tid, "title": mod.TOPIC["title"], "lecture": mod.TOPIC.get("lecture", ""), "page": mod.TOPIC["page"],
@@ -4985,7 +4994,7 @@ def route_practice_quests_review():
     rooms = _quest_rooms(prac)
     when = "open" if qs.room_state(tid, now)["state"] in ("open", "late") else "closed"
     rv = _quest_review(prac, qs, mod, user, now, session=_quest_session_arg(), rooms=rooms)
-    rv = _quest_review_for_student(rv, _quest_review_options(prac, tid, rooms)[when])
+    rv = _quest_review_for_student(rv, _quest_review_options(prac, tid, rooms)[when], when)
     sid_student = _USER_TO_SID[user]
     return jsonify(dict(rv, student={"id": sid_student, "name": STUDENTS[sid_student]["name"]}, room=_quest_room_info(mod),
                         when=when, teacher=False, now=now))
