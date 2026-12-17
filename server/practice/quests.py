@@ -84,6 +84,11 @@ def room_sid(topic):
 def metas():
     """The exercises for XP and ranks: two per level (Try and Solve)."""
     out = {}
+    try:
+        import escape   # escape rooms: their locks, the escape and the bonus questions (escape.py)
+        out.update(escape.metas())
+    except Exception as e:
+        print("[practice] escape rooms not loaded:", e, flush=True)
     for tid, m in catalog().items():
         for lv in m.LEVELS:
             for st in (1, 2):

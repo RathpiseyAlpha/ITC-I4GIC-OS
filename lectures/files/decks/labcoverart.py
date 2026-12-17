@@ -264,7 +264,24 @@ def scene_lab11():
     return a.svg("Illustration of a sparse file whose written blocks are filled and whose holes are dashed, beside a full length bar and a shorter allocated bar")
 
 
-SCENES = {"lab-01": scene_lab01, "lab-02": scene_lab02, "lab-03": scene_lab03, "lab-04": scene_lab04, "lab-05": scene_lab05, "lab-06": scene_lab06, "lab-07": scene_lab07, "lab-08": scene_lab08, "lab-09": scene_lab09, "lab-10": scene_lab10, "lab-11": scene_lab11}
+# ---- escape room: SeatBot Oversold ---------------------------------------------------------------------------
+def scene_escape_seatbot():
+    a = Art()
+    a.glow(320, 300, 260, "#bcd5ff", .3)
+    a.add(f'<rect x="420" y="70" width="170" height="300" rx="10" fill="{a.lg([(0, light(AMBER, .45)), (1, AMBER2)])}" stroke="#fff" stroke-opacity=".7" stroke-width="3"/>'
+          f'<rect x="440" y="92" width="130" height="120" rx="6" fill="#fff" opacity=".18"/><circle cx="565" cy="230" r="9" fill="{NAVY}" opacity=".7"/>')   # the door
+    padlock(a, 505, 300, 1.0, GREEN)                                         # its last lock, open
+    for r in range(3):                                                       # the hall's seats
+        for c in range(5):
+            x, y = 60 + c * 66, 380 + r * 62
+            hot = (r, c) in ((0, 2), (1, 4))                                 # two seats sold twice
+            a.add(f'<rect x="{x}" y="{y}" width="52" height="44" rx="10" fill="{RED if hot else SKY}" opacity="{.95 if hot else .75}"/>'
+                  f'<rect x="{x + 6}" y="{y + 34}" width="40" height="8" rx="4" fill="#fff" opacity=".5"/>')
+    terminal(a, 40, 70, 330, 240, [(0, 180, SKY), (20, 120, GREEN), (0, 220, AMBER), (20, 90, RED)])
+    return a.svg("Illustration of a terminal, a hall of seats with two seats marked red, and an exit door with an open padlock")
+
+
+SCENES = {"lab-01": scene_lab01, "lab-02": scene_lab02, "lab-03": scene_lab03, "lab-04": scene_lab04, "lab-05": scene_lab05, "lab-06": scene_lab06, "lab-07": scene_lab07, "lab-08": scene_lab08, "lab-09": scene_lab09, "lab-10": scene_lab10, "lab-11": scene_lab11, "escape-seatbot": scene_escape_seatbot}
 
 
 def cover(deck, key, title, subtitle, size=96):

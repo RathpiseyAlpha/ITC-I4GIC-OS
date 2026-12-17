@@ -259,13 +259,15 @@
         $('rooms').innerHTML = data.quests.map(function (x) {
             return '<section class="panel" data-room="' + esc(x.id) + '">' +
                 '<div class="room-head"><h3>' + esc(x.title) + ' <span class="muted">· ' + esc(x.lecture) + '</span></h3>' +
-                '<a class="btn btn-tool" href="' + esc(x.page) + '?room=' + esc(x.id) + qs().replace('?', '&') + '" target="_blank" rel="noopener">open the room page ↗</a></div>' +
+                '<a class="btn btn-tool" href="' + esc(x.page) + '?room=' + esc(x.id) + qs().replace('?', '&') + '" target="_blank" rel="noopener">open the room page ↗</a>' +
+                (x.kind === 'escape' ? ' <a class="btn btn-fill" href="escape-board.html?room=' + esc(x.id) + qs().replace('?', '&') + '" target="_blank" rel="noopener">Escape board ↗</a>' : '') + '</div>' +
                 '<div class="qr-top" data-head>' + headHtml(x) + '</div><div class="ctl" data-controls data-topic="' + esc(x.id) + '">' + controlsHtml(x) + '</div>' +
                 '<details data-sec="n"' + (shown[x.id + 'n'] === false ? '' : ' open') + '><summary>Sessions</summary><div data-sessions style="margin-top:10px">' + sessionsHtml(x) + '</div></details>' +
                 '<details data-sec="l"' + (shown[x.id + 'l'] === false ? '' : ' open') + '><summary>Live</summary><div data-live style="margin-top:10px">' + liveHtml(x) + '</div></details>' +
+                (x.kind === 'escape' ? '<p class="hint">An escape room: teams, locks, hints and times are on its <b>Escape board</b> (the button above). Project it: it shows team names only.</p>' :
                 '<details data-sec="r"' + (shown[x.id + 'r'] === false ? '' : ' open') + '><summary>Results (attempts)</summary><div data-results style="margin-top:10px">' + resultsHtml(x) + '</div></details>' +
                 '<details data-sec="s"' + (shown[x.id + 's'] === false ? '' : ' open') + '><summary>Students</summary><div data-students style="margin-top:10px">' + studentsHtml(x) + '</div></details>' +
-                '<details data-sec="p"' + (shown[x.id + 'p'] ? ' open' : '') + '><summary>Puzzles</summary><div data-puzzles style="margin-top:10px">' + puzzlesHtml(x) + '</div></details>' +
+                '<details data-sec="p"' + (shown[x.id + 'p'] ? ' open' : '') + '><summary>Puzzles</summary><div data-puzzles style="margin-top:10px">' + puzzlesHtml(x) + '</div></details>') +
                 '</section>';
         }).join('');
         lastState = data.quests.map(function (x) { return T.state(x.schedule); }).join();

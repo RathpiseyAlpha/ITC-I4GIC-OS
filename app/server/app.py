@@ -4696,10 +4696,15 @@ def route_practice_quests():
         attempts = _quest_review_for_student(_quest_review(prac, qs, mod, user, now, full=False, ledger=ledger, rooms=rooms), opts, when)["attempts"]
         done = sum(1 for x in lv for s in x["stages"].values() if s["cleared"])
         xp = sum(s["xp"] for x in lv for s in x["stages"].values() if s["cleared"])
-        out.append({"id": tid, "title": mod.TOPIC["title"], "lecture": mod.TOPIC.get("lecture", ""), "page": mod.TOPIC["page"],
-                    "schedule": _quest_schedule_view(qs.room_state(tid, now)), "closed_why": _quest_closed(common, qs, tid, now), "cleared": done,
-                    "total": 2 * len(lv), "levels": len(lv), "stars": sum(s["best"] for x in lv for s in x["stages"].values()),
-                    "max_stars": 6 * len(lv), "attempts": attempts})
+        row = {"id": tid, "title": mod.TOPIC["title"], "lecture": mod.TOPIC.get("lecture", ""), "page": mod.TOPIC["page"],
+               "schedule": _quest_schedule_view(qs.room_state(tid, now)), "closed_why": _quest_closed(common, qs, tid, now), "cleared": done,
+               "total": 2 * len(lv), "levels": len(lv), "stars": sum(s["best"] for x in lv for s in x["stages"].values()),
+               "max_stars": 6 * len(lv), "attempts": attempts}
+        if mod.TOPIC.get("kind") == "escape":   # an escape room: locks opened (by any team this student was in), no stars
+            locks = getattr(mod, "LOCKS", [])
+            row.update(kind="escape", levels=len(locks), total=len(locks), stars=None, max_stars=None, attempts=[],
+                       cleared=sum(1 for l in locks if "quest-%s-%s" % (tid, l["id"]) in st["cleared"]))
+        out.append(row)
     return jsonify({"quests": out, "now": now, "me": {"id": _USER_TO_SID.get(user, ""), "user": user}})
 
 
@@ -4982,7 +4987,7 @@ def route_admin_practice_quests():
                             "top_fail": top[0][0] if top else "", "top_fail_n": top[0][1] if top else 0})
         rooms = _quest_rooms(prac)
         out.append({"id": tid, "title": mod.TOPIC["title"], "lecture": mod.TOPIC.get("lecture", ""), "page": mod.TOPIC["page"],
-                    "schedule": qs.room_state(tid, now), "levels": [{"id": lv["id"], "title": lv["title"]} for lv in mod.LEVELS],
+                    "schedule": qs.room_state(tid, now), "kind": mod.TOPIC.get("kind", "quest"), "levels": [{"id": lv["id"], "title": lv["title"]} for lv in mod.LEVELS],
                     "puzzles": puzzles, "students": students, "sessions": _quest_sessions_count(prac, qs, mod, now, rooms),
                     "review": _quest_review_options(prac, tid, rooms)})
     _quest_legacy(prac)
@@ -5334,6 +5339,368 @@ def route_admin_practice_quests_schedule():
             return jsonify({"error": str(e)}), 400
         sid = _quest_log_schedule(prac, qs, tid, old, now, target=target or None)   # a session is an attempt in the review
     return jsonify({"schedule": st, "session": sid})
+
+
+# ── Escape rooms (server/practice/escape.py): a lecture quest played by teams ──────────────────────────────────────────
+# The room page (e.g. lectures/visualizations/seatbot-escape.html?room=seatbot) asks for its team's state, makes or joins
+# a team, enters (full screen, a socket to the gateway: the Operator's is the terminal, a partner's has no shell), and
+# sends lock answers here. Typed answers are checked here; the terminal locks by the runner, in the Operator's folder.
+
+def _escape_target():
+    """(common, prac, qs, esc, user, mod, err)."""
+    none = (None,) * 6
+    common, prac, qs = _quest_mods()
+    esc = None
+    if qs:
+        import importlib
+        try:
+            esc = importlib.import_module("escape")
+        except Exception as exc:
+            print("[practice] escape rooms not loaded:", exc, flush=True)
+    if not esc:
+        return none + ((jsonify({"error": "Escape rooms are not installed on this server."}), 503),)
+    user, err = _practice_target()
+    if err:
+        return none + ((jsonify({"error": err[0]}), err[1]),)
+    src = request.args if request.method == "GET" else _practice_body()
+    mod = qs.catalog().get(str(src.get("topic", "")))
+    if not mod or not esc.is_escape(mod):
+        return none + ((jsonify({"error": "Unknown escape room."}), 404),)
+    return common, prac, qs, esc, user, mod, None
+
+
+def _escape_skey(prac, qs, tid, now):
+    """The quiz-board session the teams belong to (a new session starts with no teams)."""
+    cur = _quest_current_id(prac, qs, tid, now)
+    return "none" if cur is None else str(int(round(float(cur))))
+
+
+def _escape_values(prac, mod, t):
+    return prac.values(mod.WORKSPACE, t["operator"], int(t["attempt"]))
+
+
+def _escape_name(user):
+    sid = _USER_TO_SID.get(user, "")
+    return (STUDENTS.get(sid) or {}).get("name") or user
+
+
+def _escape_gate(common, qs, mod, user, now):
+    """The page must hold a live socket to the gateway for this room (the Operator's terminal or a partner's no-shell
+    socket), and the practice lock must be off. None when it may go on."""
+    st = common.read_json(common.room_dir(user, "practice") / "status.json", {}) or {}
+    try:
+        fresh = now - float(st.get("last_seen", 0) or 0) <= QUIZ_LIVE_S
+    except (TypeError, ValueError):
+        fresh = False
+    if not (st.get("connected") and fresh and st.get("scenario") in (mod.WORKSPACE.META["id"], qs.room_sid(mod.TOPIC["id"]))):
+        return {"why": "socket", "left": 0, "message": "This page is not connected to the room. Press “Enter the room” (full screen) first."}
+    lock = common.read_lock(user, common.PRACTICE_ID, "practice")
+    if lock.get("locked"):
+        return {"why": "locked", "left": common.lock_left(lock), "message": "The room is locked: you left full screen. Wait for the countdown, then go back."}
+    return None
+
+
+def _escape_view(common, prac, qs, esc, mod, user, s, t, now):
+    tid = mod.TOPIC["id"]
+    out = {"topic": dict(mod.TOPIC), "schedule": _quest_schedule_view(qs.room_state(tid, now)), "closed_why": _quest_closed(common, qs, tid, now),
+           "now": now, "me": {"id": _USER_TO_SID.get(user, ""), "user": user, "name": _escape_name(user)},
+           "rules": {"hint_penalty_s": esc.HINT_PENALTY_S, "waits": list(esc.WAITS), "max_members": esc.MAX_MEMBERS,
+                     "hints_team": esc.HINTS_TEAM, "hints_solo": esc.HINTS_SOLO, "late_share": prac.LATE_SHARE,
+                     "hint_share": list(prac.HINT_SHARE), "no_hint_bonus": prac.NO_HINT_BONUS},
+           "locks": [{k: l[k] for k in ("n", "id", "title", "where", "skill", "xp")} for l in mod.LOCKS],
+           "escape_xp": mod.ESCAPE_XP, "bonus_xp": mod.BONUS_XP, "team": None}
+    if not t:
+        return out
+    v = _escape_values(prac, mod, t)
+    cur = esc.current(mod, t)
+    last = dict(t["last"]) if t.get("last") else None
+    if last:
+        last["by_name"] = _escape_name(last.get("by"))
+    tv = {"id": t["id"], "name": t["name"], "code": t["code"], "role": "operator" if user == t["operator"] else "navigator",
+          "operator": _escape_name(t["operator"]), "solo": len(t["members"]) == 1, "ready": bool(t.get("ready")),
+          "members": [{"name": _escape_name(u), "id": _USER_TO_SID.get(u, ""), "operator": u == t["operator"], "me": u == user,
+                       "joined": t["joined"].get(u)} for u in t["members"]],
+          "current": cur, "locks": t["locks"], "escaped": t.get("escaped"), "created": t["created"],
+          "elapsed": esc.elapsed(t, now), "penalty": esc.penalty(t), "last": last,
+          "hints": {str(l["n"]): esc.hints_shown(mod, t, l["n"], v) for l in mod.LOCKS},
+          "hint_limit": esc.hint_limit(t), "wrong": t["wrong"],
+          "wait": {k: round(esc.wait_left(t, k, now), 1) for k in t["wait_until"] if esc.wait_left(t, k, now) > 0},
+          "bonus": t["bonus"],
+          "values": {"seats": v["seats"], "left": v["left"], "folder": mod.FOLDER, "build": mod.BUILD},
+          "lock2": {"steps": mod.STEP_TEXT, "code": mod.CODE_LINES}}
+    if t.get("escaped"):
+        tv["bonus_q"] = [{k: b[k] for k in ("n", "id", "title", "task", "q", "choices")} for b in mod.BONUS]
+        tv["bonus_why"] = {str(b["n"]): b["why"] for b in mod.BONUS if str(b["n"]) in t["bonus"]}
+    out["team"] = tv
+    return out
+
+
+def _escape_state(prac, qs, esc, mod, now):
+    tid = mod.TOPIC["id"]
+    d = esc.load(tid)
+    s = esc.session(d, _escape_skey(prac, qs, tid, now))
+    return d, s
+
+
+@app.route("/api/practice/escape")
+@auth_required
+def route_practice_escape():
+    common, prac, qs, esc, user, mod, err = _escape_target()
+    if err:
+        return err
+    now = time.time()
+    _d, s = _escape_state(prac, qs, esc, mod, now)
+    return jsonify(_escape_view(common, prac, qs, esc, mod, user, s, esc.team_of(s, user), now))
+
+
+def _escape_setup(prac, esc, mod, user, t):
+    """Make the Operator's folder (~/practice/<workspace id>) for the team's attempt. Returns an error message or ""."""
+    _info, e = _practice_setup(prac, user, mod.WORKSPACE.META["id"], int(t["attempt"]))
+    return e or ""
+
+
+@app.route("/api/practice/escape/team", methods=["POST"])
+@auth_required
+def route_practice_escape_team():
+    """action: create (this student is the Operator: the terminal is in their account), join (code), leave."""
+    common, prac, qs, esc, user, mod, err = _escape_target()
+    if err:
+        return err
+    tid, now, body = mod.TOPIC["id"], time.time(), _practice_body()
+    why = _quest_closed(common, qs, tid, now)
+    if why:
+        return jsonify({"error": why}), 409
+    action = body.get("action")
+    with prac.locked():
+        d, s = _escape_state(prac, qs, esc, mod, now)
+        try:
+            if action == "create":
+                t = esc.create(d, s, user, now)
+            elif action == "join":
+                t = esc.join(s, user, body.get("code"), now)
+            elif action == "leave":
+                esc.leave(s, user)
+                t = None
+            else:
+                return jsonify({"error": "action is create, join or leave"}), 400
+        except esc.Refused as e:
+            return jsonify({"error": str(e)}), 409
+        esc.save(tid, d)
+    if action == "create":
+        e = _escape_setup(prac, esc, mod, user, t)
+        with prac.locked():
+            d, s = _escape_state(prac, qs, esc, mod, now)
+            t = esc.team_of(s, user)
+            if t and not e:
+                t["ready"] = True
+                esc.save(tid, d)
+        if e:
+            return jsonify({"error": "Your team is made, but its folder is not ready: %s Press “Enter the room” to try again." % e,
+                            "view": _escape_view(common, prac, qs, esc, mod, user, s, t, now)}), 503
+    return jsonify(_escape_view(common, prac, qs, esc, mod, user, s, t, now))
+
+
+@app.route("/api/practice/escape/enter", methods=["POST"])
+@auth_required
+def route_practice_escape_enter():
+    """Before the page goes full screen and connects: the Operator's folder is made again if it is missing."""
+    common, prac, qs, esc, user, mod, err = _escape_target()
+    if err:
+        return err
+    tid, now = mod.TOPIC["id"], time.time()
+    why = _quest_closed(common, qs, tid, now)
+    if why:
+        return jsonify({"error": why}), 409
+    _d, s = _escape_state(prac, qs, esc, mod, now)
+    t = esc.team_of(s, user)
+    if not t:
+        return jsonify({"error": "Start or join a team first."}), 409
+    if user == t["operator"] and (not t.get("ready") or _practice_workspace_gone(user, mod.WORKSPACE.META["id"])):
+        e = _escape_setup(prac, esc, mod, user, t)
+        if e:
+            return jsonify({"error": "Your team's folder is not ready: %s" % e}), 503
+        with prac.locked():
+            d, s = _escape_state(prac, qs, esc, mod, now)
+            t = esc.team_of(s, user)
+            t["ready"] = True
+            esc.save(tid, d)
+    return jsonify(_escape_view(common, prac, qs, esc, mod, user, s, t, now))
+
+
+@app.route("/api/practice/escape/ticket", methods=["POST"])
+@auth_required
+def route_practice_escape_ticket():
+    """The Operator's socket is the terminal (in their folder); a partner's has no shell (the lock and the status only)."""
+    common, prac, qs, esc, user, mod, err = _escape_target()
+    if err:
+        return err
+    tid, now = mod.TOPIC["id"], time.time()
+    why = _quest_closed(common, qs, tid, now)
+    if why:
+        return jsonify({"error": why}), 409
+    _d, s = _escape_state(prac, qs, esc, mod, now)
+    t = esc.team_of(s, user)
+    if not t:
+        return jsonify({"error": "Start or join a team first."}), 409
+    if user == t["operator"]:
+        extra = {"s": mod.WORKSPACE.META["id"], "a": int(t["attempt"])}
+    else:
+        extra = {"s": qs.room_sid(tid), "a": 1, "k": "quiz"}
+    try:
+        ticket = common.make_ticket(user, common.PRACTICE_ID, extra=extra)
+    except (OSError, ValueError) as exc:
+        print("[practice] escape ticket:", exc, flush=True)
+        return jsonify({"error": "The practice room is not ready (ticket key)."}), 503
+    return jsonify({"ticket": ticket, "url": (common.load_practice() or {}).get("gateway_url", ""), "ttl": common.TICKET_TTL,
+                    "shell": user == t["operator"]})
+
+
+@app.route("/api/practice/escape/hint", methods=["POST"])
+@auth_required
+def route_practice_escape_hint():
+    common, prac, qs, esc, user, mod, err = _escape_target()
+    if err:
+        return err
+    tid, now = mod.TOPIC["id"], time.time()
+    why = _quest_closed(common, qs, tid, now)
+    if why:
+        return jsonify({"error": why}), 409
+    gate = _escape_gate(common, qs, mod, user, now)
+    if gate:
+        return jsonify({"error": gate["message"], "gate": gate}), 423
+    try:
+        n = int(_practice_body().get("lock"))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Which lock?"}), 400
+    with prac.locked():
+        d, s = _escape_state(prac, qs, esc, mod, now)
+        t = esc.team_of(s, user)
+        if not t:
+            return jsonify({"error": "Start or join a team first."}), 409
+        try:
+            esc.take_hint(mod, t, n, _escape_values(prac, mod, t))
+        except esc.Refused as e:
+            return jsonify({"error": str(e)}), 409
+        esc.save(tid, d)
+    return jsonify(_escape_view(common, prac, qs, esc, mod, user, s, t, now))
+
+
+_ESCAPE_TERMINAL = {3: "l3-", 4: "l4-"}   # the locks the runner checks, and the ids of their checks
+
+
+@app.route("/api/practice/escape/check", methods=["POST"])
+@auth_required
+def route_practice_escape_check():
+    """lock: 1 to 4, or b1 to b3 (a bonus question after the escape); answer: the typed answer (locks 1 and 2, bonus)."""
+    common, prac, qs, esc, user, mod, err = _escape_target()
+    if err:
+        return err
+    tid, now, body = mod.TOPIC["id"], time.time(), _practice_body()
+    why = _quest_closed(common, qs, tid, now)
+    if why:
+        return jsonify({"error": why}), 409
+    gate = _escape_gate(common, qs, mod, user, now)
+    if gate:
+        return jsonify({"error": gate["message"], "gate": gate}), 423
+    key = str(body.get("lock", ""))
+    bonus = key.startswith("b")
+    try:
+        n = int(key[1:] if bonus else key)
+    except ValueError:
+        return jsonify({"error": "Which lock?"}), 400
+    late = qs.room_state(tid, now)["late"]
+    _d, s = _escape_state(prac, qs, esc, mod, now)
+    t = esc.team_of(s, user)
+    if not t:
+        return jsonify({"error": "Start or join a team first."}), 409
+    checks = None
+    if not bonus and n in _ESCAPE_TERMINAL:
+        if n != esc.current(mod, t):
+            return jsonify({"error": "Open lock %d first." % esc.current(mod, t) if esc.current(mod, t) else "Every lock is open."}), 409
+        op = t["operator"]
+        with _PRACTICE_MU:
+            left = _PRACTICE_GAP - (time.time() - _PRACTICE_LAST.get(op, 0))
+            if left > 0:
+                return jsonify({"error": "Wait %d s before the next check of the terminal." % math.ceil(left), "retry_s": math.ceil(left)}), 429
+            _PRACTICE_LAST[op] = time.time()
+        res = prac.runner_call({"op": "check", "user": op, "sid": mod.WORKSPACE.META["id"], "attempt": int(t["attempt"]), "info": {}})
+        if res.get("error") == "wait":
+            return jsonify({"error": "Wait a few seconds before the next check.", "retry_s": res.get("retry_s", 5)}), 429
+        if res.get("error"):
+            msg = "The practice runner is not running; tell the instructor." if res.get("unavailable") else res["error"]
+            return jsonify({"error": msg}), 503
+        checks = [c for c in res.get("checks", []) if str(c.get("id", "")).startswith(_ESCAPE_TERMINAL[n])]
+        ok = bool(checks) and all(c["ok"] for c in checks)
+        bad = next((c for c in checks if not c["ok"]), None)
+        msg = ("Lock %d is open." % n) if ok else (bad["why"] if bad else "The check found nothing to judge.")
+    with prac.locked():
+        d, s = _escape_state(prac, qs, esc, mod, now)
+        t = esc.team_of(s, user)
+        if bonus:
+            if not t.get("escaped"):
+                return jsonify({"error": "The bonus room opens after the last lock."}), 409
+            if not 1 <= n <= len(mod.BONUS):
+                return jsonify({"error": "Unknown bonus question."}), 404
+            if str(n) in t["bonus"]:
+                return jsonify({"ok": True, "msg": "Already answered.", "view": _escape_view(common, prac, qs, esc, mod, user, s, t, now)})
+            wkey = "b%d" % n
+            left = esc.wait_left(t, wkey, now)
+            if left > 0:
+                return jsonify({"error": "Think first: wait %d s." % math.ceil(left), "retry_s": math.ceil(left)}), 429
+            ok, msg = mod.check_bonus(n, body.get("answer"))
+            t["checks"] = int(t.get("checks", 0)) + 1
+            if ok:
+                esc.open_bonus(tid, t, n, user, now, late, msg)
+            else:
+                esc.wrong(t, wkey, now, msg, user)
+        else:
+            cur = esc.current(mod, t)
+            if n != cur:
+                return jsonify({"error": ("Open lock %d first." % cur) if cur else "Every lock is open: try the bonus room."}), 409
+            t["checks"] = int(t.get("checks", 0)) + 1
+            if checks is None:          # a typed answer (locks 1 and 2)
+                left = esc.wait_left(t, str(n), now)
+                if left > 0:
+                    return jsonify({"error": "Think first: wait %d s." % math.ceil(left), "retry_s": math.ceil(left)}), 429
+                v = _escape_values(prac, mod, t)
+                ok, msg = (mod.check_lock1 if n == 1 else mod.check_lock2)(v, body.get("answer"))
+                if not ok:
+                    esc.wrong(t, str(n), now, msg, user)
+            elif not ok:
+                t["last"] = {"key": str(n), "ok": False, "msg": msg, "at": now, "by": user}
+            if ok:
+                esc.open_lock(mod, tid, t, n, user, now, late, msg)
+        esc.save(tid, d)
+        view = _escape_view(common, prac, qs, esc, mod, user, s, t, now)
+    out = {"ok": ok, "msg": msg, "view": view}
+    if checks is not None:
+        out["checks"] = checks
+    return jsonify(out)
+
+
+@app.route("/api/admin/practice/escape/board")
+@admin_required
+def route_admin_practice_escape_board():
+    """The escape board: every team of the room's current session. names=1 adds the members' names (the instructor's own
+    screen; the projected board shows team names only)."""
+    common, prac, qs = _quest_mods()
+    if not qs:
+        return jsonify({"error": "Escape rooms are not installed on this server."}), 503
+    import importlib
+    try:
+        esc = importlib.import_module("escape")
+    except Exception as exc:
+        return jsonify({"error": "Escape rooms are not loaded: %s" % exc}), 503
+    mod = qs.catalog().get(request.args.get("topic", ""))
+    if not mod or not esc.is_escape(mod):
+        return jsonify({"error": "Unknown escape room."}), 404
+    now, tid = time.time(), mod.TOPIC["id"]
+    _d, s = _escape_state(prac, qs, esc, mod, now)
+    names = {info["user"]: info["name"] for info in STUDENTS.values()} if request.args.get("names") == "1" else None
+    out = esc.board(mod, s, now, names)
+    out.update(topic=dict(mod.TOPIC), schedule=_quest_schedule_view(qs.room_state(tid, now)),
+               locks=[{k: l[k] for k in ("n", "title")} for l in mod.LOCKS], hint_penalty_s=esc.HINT_PENALTY_S)
+    return jsonify(out)
 
 
 @app.route("/api/practice/nick", methods=["POST"])

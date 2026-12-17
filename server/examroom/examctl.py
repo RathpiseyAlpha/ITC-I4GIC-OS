@@ -307,7 +307,7 @@ def install_practice(a):
     mkdir(dst, 0o755)
     mkdir(dst / "scenarios", 0o755)
     mkdir(dst / "drills", 0o755)   # the Linux skill roadmap's drills (public, like the Easy to Hard scenarios)
-    for name in ("practice.py", "kit.py", "drillkit.py", "quizzes.py", "quests.py", "questkit.py", "collect.py", "runner.py"):
+    for name in ("practice.py", "kit.py", "drillkit.py", "quizzes.py", "quests.py", "questkit.py", "escape.py", "collect.py", "runner.py"):
         say(("[dry-run] " if DRY else "+ ") + "install %s -> %s" % (src / name, dst / name))
         if not DRY:
             shutil.copy2(src / name, dst / name)

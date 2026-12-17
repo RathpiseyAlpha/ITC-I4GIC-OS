@@ -91,13 +91,13 @@
         return '<article class="qr-card s-' + st + '" aria-label="' + esc(x.title) + ', ' + esc(LABEL[st]) + '">' +
             '<div class="qr-top"><span class="pill s-' + st + '"><span class="dotlive" aria-hidden="true"></span>' + esc(LABEL[st]) + '</span>' +
             (count ? '<span class="muted">' + count + '</span>' : '') + '</div>' +
-            '<div><h3>' + esc(x.title) + '</h3><span class="lect">' + esc(x.lecture) + ' · ' + esc(x.levels) + ' levels</span></div>' +
+            '<div><h3>' + esc(x.title) + '</h3><span class="lect">' + esc(x.lecture) + ' · ' + esc(x.levels) + (x.kind === 'escape' ? ' locks · in pairs or alone' : ' levels') + '</span></div>' +
             (times.length ? '<ul class="times">' + times.join('') + '</ul>' : '<p class="hint">No session yet: your instructor sets when it opens.</p>') +
             (blocked ? '<p class="note-off">' + esc(x.closed_why) + '</p>' : '') +
-            '<div class="prog"><span>' + esc(x.cleared) + ' / ' + esc(x.total) + ' cleared</span><span class="bar" aria-hidden="true"><i style="width:' + pct + '%"></i></span>' +
-            '<span class="stars" title="stars">★ ' + esc(x.stars) + ' / ' + esc(x.max_stars) + '</span></div>' +
+            '<div class="prog"><span>' + esc(x.cleared) + ' / ' + esc(x.total) + (x.kind === 'escape' ? ' locks opened' : ' cleared') + '</span><span class="bar" aria-hidden="true"><i style="width:' + pct + '%"></i></span>' +
+            (x.kind === 'escape' ? '' : '<span class="stars" title="stars">★ ' + esc(x.stars) + ' / ' + esc(x.max_stars) + '</span>') + '</div>' +
             attHtml +
-            '<div class="acts">' + go + '<a class="btn btn-tool" href="' + esc(x.page) + '">' + (st === 'open' || st === 'late' ? 'Watch the examples' : 'Watch and practise (no XP)') + '</a></div>' +
+            '<div class="acts">' + go + '<a class="btn btn-tool" href="' + esc(x.page) + '">' + (x.kind === 'escape' ? 'How it works' : st === 'open' || st === 'late' ? 'Watch the examples' : 'Watch and practise (no XP)') + '</a></div>' +
             '</article>';
     }
 

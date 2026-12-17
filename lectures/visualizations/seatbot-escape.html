@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>try{var t=localStorage.getItem('os-theme')||'light';if(t==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SeatBot Oversold — an escape room</title>
+<link rel="stylesheet" href="../../app/vendor/xterm/xterm.css">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--sans)}
+  code,pre,kbd{font-family:var(--mono)}
+  code{background:var(--s3);padding:1px 6px;border-radius:6px;font-size:.92em;white-space:nowrap}
+  pre{margin:0;background:var(--s1);border:1px solid var(--border);border-radius:10px;padding:10px 12px;font:500 14px/1.5 var(--mono);overflow-x:auto;white-space:pre}
+  button{font:inherit;cursor:pointer}
+  button:disabled{cursor:not-allowed;opacity:.55}
+  .btn{border:1px solid var(--s6);background:var(--s4);color:var(--ink);border-radius:10px;padding:9px 14px;font-weight:600}
+  .btn:hover:not(:disabled){border-color:var(--accent)}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+  .btn.big{padding:13px 20px;font-size:17px}
+  .btn.ghost{background:transparent}
+  .muted{color:var(--muted)}
+  header.top{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:14px 20px;border-bottom:1px solid var(--border);background:var(--panel)}
+  header.top h1{margin:0;font:500 26px/1.1 var(--serif)}
+  header.top .sub{color:var(--muted);font-size:14px}
+  header.top .back{color:var(--accent);text-decoration:none;font-weight:600;font-size:14px}
+  header.top .grow{flex:1}
+  .wrap{max-width:1040px;margin:0 auto;padding:18px 20px 90px;display:flex;flex-direction:column;gap:16px}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:18px 20px;box-shadow:var(--shadow)}
+  .card h2{margin:0 0 8px;font:500 24px/1.2 var(--serif)}
+  .card h3{margin:14px 0 6px;font:700 17px var(--sans)}
+  .note{padding:10px 14px;border-radius:12px;background:var(--s3);font-size:15px}
+  .note.bad{background:color-mix(in srgb,var(--bad) 14%,var(--panel));color:var(--bad);font-weight:600}
+  .note.good{background:color-mix(in srgb,var(--ok) 16%,var(--panel));color:var(--ok);font-weight:600}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media (max-width:760px){.grid2{grid-template-columns:1fr}}
+  .opt{display:flex;flex-direction:column;gap:8px;padding:18px;border-radius:16px;border:1px solid var(--s6);background:var(--s1)}
+  .opt.primary{border:2px solid var(--accent);background:color-mix(in srgb,var(--accent) 9%,var(--panel))}
+  .opt h3{margin:0}
+  .opt ul{margin:0;padding-left:20px;line-height:1.55}
+  .codein{font:700 26px var(--mono);letter-spacing:.3em;text-transform:uppercase;width:8.2em;padding:8px 10px;border-radius:10px;border:2px solid var(--s6);background:var(--panel);color:var(--ink)}
+  .bigcode{font:800 44px/1 var(--mono);letter-spacing:.25em;color:var(--accent)}
+  table.t{border-collapse:collapse;width:100%;font-size:15px}
+  table.t th,table.t td{border-bottom:1px solid var(--border);padding:8px 8px;text-align:left;vertical-align:top}
+  table.t th{font-size:13px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.04em}
+  ol.steps{margin:6px 0 0;padding-left:0;list-style:none;counter-reset:st;display:flex;flex-direction:column;gap:8px}
+  ol.steps>li{counter-increment:st;display:grid;grid-template-columns:30px 1fr;gap:8px;align-items:start}
+  ol.steps>li::before{content:counter(st);display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--accent);color:var(--on-accent);font-weight:800;font-size:14px;margin-top:1px}
+  ol.steps>li>div{min-width:0}
+  ol.steps pre{margin-top:6px}
+  .who{display:flex;gap:8px;flex-wrap:wrap;font-size:14px}
+  .chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;background:var(--s3);font-size:13px;font-weight:600}
+  .chip.op{background:color-mix(in srgb,var(--accent) 18%,var(--panel))}
+  .chip.nav{background:color-mix(in srgb,var(--pick) 22%,var(--panel))}
+  .ex{border-left:4px solid var(--pick);padding:8px 12px;background:var(--s1);border-radius:0 10px 10px 0}
+  .ex>b{display:block;margin-bottom:6px}
+  .fields{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+  .fields label{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:14px}
+  .fields input[type=text]{font:600 18px var(--mono);padding:8px 10px;border-radius:10px;border:2px solid var(--s6);background:var(--panel);color:var(--ink);min-width:9em}
+  .actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px}
+  .hints{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+  .hints .h{padding:8px 12px;border-radius:10px;background:color-mix(in srgb,var(--pick) 14%,var(--panel));font-size:15px}
+  .checks{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:15px}
+  .checks li{display:grid;grid-template-columns:24px 1fr;gap:6px}
+  .checks .y{color:var(--ok);font-weight:800} .checks .n{color:var(--bad);font-weight:800}
+  .checks .why{grid-column:2;color:var(--bad);font-size:14px}
+  .mistakes{margin:8px 0 0;padding-left:20px;font-size:15px;line-height:1.55}
+  /* the race widget (Lock 2) */
+  .race{display:grid;grid-template-columns:1fr 170px 1fr;gap:12px;align-items:start}
+  @media (max-width:640px){.race{grid-template-columns:1fr}}
+  .office{border:2px solid var(--s6);border-radius:14px;padding:10px 12px;background:var(--s1)}
+  .office.A{border-color:#4f8dff} .office.B{border-color:#e0812c}
+  .office h4{margin:0 0 6px;display:flex;justify-content:space-between;font-size:16px}
+  .office ol{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px}
+  .office li{font:500 14px var(--mono);padding:4px 8px;border-radius:8px;border:1px solid transparent}
+  .office li.next{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--panel));font-weight:700}
+  .office li.next::after{content:'  ◀ next';color:var(--accent);font-family:var(--sans);font-size:12px}
+  .office .mem{margin-top:8px;font-size:14px}
+  .office.stopped{opacity:.6}
+  .shared{border:2px dashed var(--s6);border-radius:14px;padding:12px;text-align:center}
+  .shared .v{font:800 46px/1 var(--mono)}
+  .shared .tk{margin-top:8px;font-size:14px}
+  .stepbtns{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+  .stepbtns .btn.A{border-color:#4f8dff} .stepbtns .btn.B{border-color:#e0812c}
+  .trail{font:500 13px var(--mono);color:var(--muted);margin-top:8px;word-break:break-word}
+  .codepick{border:1px solid var(--border);border-radius:12px;overflow:hidden;margin-top:8px}
+  .codepick label{display:grid;grid-template-columns:28px 36px 1fr;gap:6px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--border);font:500 14px var(--mono);cursor:pointer}
+  .codepick label:last-child{border-bottom:0}
+  .codepick label.on{background:color-mix(in srgb,var(--accent) 14%,var(--panel))}
+  .codepick .c{white-space:pre} .codepick .nt{font-family:var(--sans);color:var(--muted);font-size:13px;margin-left:8px}
+  .banner{padding:10px 14px;border-radius:12px;font-weight:800;text-align:center;margin-top:10px}
+  .banner.over{background:color-mix(in srgb,var(--bad) 18%,var(--panel));color:var(--bad)}
+  /* the game screen */
+  html.playing header.top{display:none}
+  #game{display:none}
+  html.playing #game{display:flex;flex-direction:column;height:100vh}
+  html.playing #page{display:none}
+  .bar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--border)}
+  .bar .team{font:500 20px var(--serif)}
+  .bar .pills{display:flex;gap:6px}
+  .bar .pill{display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:999px;background:var(--s3);font-weight:700;font-size:13px}
+  .bar .pill.open{background:color-mix(in srgb,var(--ok) 22%,var(--panel));color:var(--ok)}
+  .bar .pill.cur{outline:2px solid var(--accent)}
+  .bar .clock{font:700 18px var(--mono)}
+  .bar .grow{flex:1}
+  .play{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(380px,42%)}
+  .play.wide{grid-template-columns:minmax(0,40%) minmax(0,60%)}
+  .play.nav{grid-template-columns:1fr}
+  .termbox{background:#0d1117;min-height:0;display:flex;flex-direction:column}
+  .termbox .tstat{color:#8b949e;font:13px var(--mono);padding:4px 10px;min-height:22px}
+  .termbox .tstat.bad{color:#ff7b72}
+  #term{flex:1;min-height:0;padding:4px 6px}
+  .mission{overflow-y:auto;padding:14px 16px 60px;display:flex;flex-direction:column;gap:12px;background:var(--bg)}
+  .play.nav .mission{max-width:1000px;width:100%;margin:0 auto}
+  .lockhead{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+  .lockhead .n{font:800 13px var(--sans);text-transform:uppercase;letter-spacing:.06em;color:var(--accent)}
+  .lockhead h2{margin:0}
+  .toast{position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:250;padding:12px 18px;border-radius:12px;background:var(--panel);border:2px solid var(--ok);box-shadow:var(--shadow);font-weight:700;display:none;max-width:90vw}
+  #lockDlg{position:fixed;inset:0;z-index:300;display:none;align-items:center;justify-content:center;background:rgba(5,12,24,.72)}
+  #lockDlg .lkbox{background:var(--panel);border:2px solid var(--bad);border-radius:18px;padding:24px 28px;max-width:440px;text-align:center;display:flex;flex-direction:column;gap:10px}
+  #lockDlg h3{margin:0;color:var(--bad);font:700 22px var(--sans)} .lkcount{font:800 40px var(--mono)} .lkerr{color:var(--bad);font-weight:700;min-height:1em}
+  .escaped{text-align:center;padding:24px}
+  .escaped .door{font-size:64px;line-height:1}
+  .themeBtn{position:fixed;right:16px;bottom:16px;z-index:120;background:var(--s4);color:var(--ink);border:1px solid var(--s6);border-radius:999px;padding:9px 15px;font:600 13px/1 var(--sans);cursor:pointer}
+  html.playing .themeBtn{display:none}
+  .choices{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+  .choices label{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border:1px solid var(--border);border-radius:10px;cursor:pointer;background:var(--panel)}
+  .choices label.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--panel))}
+  .members{display:flex;gap:8px;flex-wrap:wrap}
+</style>
+<link rel="stylesheet" href="os-theme.css">
+</head>
+<body>
+<header class="top">
+  <a class="back" href="index.html">&larr; All visualizations</a>
+  <div><h1>SeatBot Oversold</h1><div class="sub">An escape room for pairs: Linux commands, the critical section and a mutex in C · 30 minutes</div></div>
+  <span class="grow"></span>
+  <a class="btn primary" id="toRoom" href="../../quiz-rooms.html">Quiz rooms ▶</a>
+</header>
+<div id="page" class="wrap"><p class="muted">Loading…</p></div>
+
+<div id="game">
+  <div class="bar">
+    <span class="team" id="gTeam"></span>
+    <span class="pills" id="gPills"></span>
+    <span class="clock" id="gClock" title="Your team's time: since the team started, plus 2 minutes for each hint"></span>
+    <span class="grow"></span>
+    <span class="muted" id="gRoom"></span>
+    <button class="btn ghost" id="gLeave" title="Leave full screen and the room (your team's work is kept)">✕ Leave</button>
+  </div>
+  <div class="play" id="gPlay">
+    <div class="termbox" id="gTermBox"><div class="tstat" id="gTstat">connecting…</div><div id="term"></div></div>
+    <div class="mission" id="gMission"></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<div id="lockDlg" role="alertdialog" aria-modal="true" aria-labelledby="lkTitle"><div class="lkbox"><h3 id="lkTitle">The room is locked</h3><p id="lkWhy"></p><div class="lkcount" id="lkCount"></div><p class="muted">Wait for the countdown, then go back to full screen. The wait doubles each time today.</p><div class="lkerr" id="lkErr"></div><button class="btn primary" id="lkBack" disabled>⛶ Back to the room</button></div></div>
+
+<script src="../../app/js/env.js"></script>
+<script src="../../app/js/config.js"></script>
+<script src="../../app/quiz/quiz-time.js"></script>
+<script src="../../app/vendor/xterm/xterm.js"></script>
+<script src="../../app/vendor/xterm/addon-fit.js"></script>
+<script src="seatbot-escape.js?v=1"></script>
+<script src="viz-nav.js"></script>
+</body>
+</html>

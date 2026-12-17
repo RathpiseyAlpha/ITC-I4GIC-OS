@@ -239,7 +239,20 @@ def exercises():
 
 
 def exercise(sid):
-    return catalog().get(sid) or drills().get(sid)
+    return catalog().get(sid) or drills().get(sid) or escape_workspace(sid)
+
+
+def escape_workspace(sid):
+    """The terminal folder of an escape room (a quiz room played by teams): set up and checked like a scenario, but on
+    no practice map and with no XP of its own (escape.py pays the locks)."""
+    if not str(sid).startswith("escape-"):
+        return None
+    try:
+        import escape   # here, not at the top: escape.py imports this module
+        return escape.workspaces().get(sid)
+    except Exception as e:
+        print("[practice] escape rooms not loaded:", e, flush=True)
+        return None
 
 
 def all_metas():

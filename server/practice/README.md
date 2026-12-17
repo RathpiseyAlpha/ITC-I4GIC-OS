@@ -294,3 +294,28 @@ ledger, so it counts on the practice boards and ranks.
 - **Tests.** `node tools/test_quest.cjs` (public: examples, empty puzzles, cards); `python3 server/practice/private/test_quests.py`
   (private, WSL: the Python levels draw the same puzzles as the JavaScript ones, every reference answer passes, Python and
   JavaScript give the same verdict and breaking order on every case, and the API: the schedule and its checks, refused before opening and after closing, XP in and after the window, and the board).
+
+## Escape rooms (2026-12-18)
+
+A quiz room played by teams, scheduled on the quiz board like a lecture quest. `escape.py` holds the team rules
+(public); a room's content and answers are a private quest file with `TOPIC["kind"] == "escape"`
+(`private/quests/seatbot.py`: SeatBot Oversold, four locks on Linux commands, the critical section and a pthread mutex).
+
+- **Teams.** A student starts a team and is its Operator: the terminal is in their account, in
+  `~/practice/<WORKSPACE id>` (`escape-seatbot`), made by the runner like a scenario's workspace
+  (`practice.exercise` finds it through `escape.workspaces()`; it is on no practice map). Partners join with the
+  team's four-letter code (three students at most) and see the Mission page only. A team lives for one quiz-board
+  session. Data: `/srv/practice/escape/<topic>.json`.
+- **Locks** open in order. Typed answers (Locks 1 and 2, bonus) are checked by the API with a wait after a wrong one;
+  the terminal locks (3 and 4) call the runner for the Operator's folder (one check per 10 s). Lock 4's harness builds
+  the student's `seatbot.c` with `gcc -Wall -Wextra -pthread` in a temporary copy and runs it 20 times.
+- **XP** is paid to every member already in the team when a lock opens (ledger lines carry `team`). Hints are per
+  team: two a lock, three for a team of one; each adds 2 minutes on the board.
+- **Routes:** `GET /api/practice/escape`, `POST /api/practice/escape/{team,enter,ticket,hint,check}`,
+  `GET /api/admin/practice/escape/board` (`escape-board.html`, project it: team names only).
+- **Page:** `lectures/visualizations/seatbot-escape.html?room=seatbot` (`seatbot-escape.js`); the public page explains
+  the room and lets anyone try Lock 2.
+- **Tests:** `python3 server/practice/test_escape.py` (team rules) and, private, `python3 server/practice/private/test_seatbot.py`
+  (the logs, the race and Locks 3 and 4 through the real collector with gcc).
+- **Deploy:** copy `private/quests/seatbot.py` to the server like the other quests, then `examctl install`
+  (it copies `escape.py`), then restart the API.
