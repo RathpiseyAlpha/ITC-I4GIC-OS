@@ -4675,6 +4675,52 @@ def _quest_run_view(qs, run, now):
             "checks": int(run.get("checks", 0)), "best": int(run.get("best", 0)), "wait_s": round(left, 1)}
 
 
+# Individual tests share the quiz gateway and login, but never the XP ledger.
+def _test_rooms():
+    try:
+        import testrooms
+        return testrooms
+    except ImportError:
+        return None   # existing installations can still run games before the upgrade
+
+
+def _test_sessions(user=None):
+    tests = _test_rooms()
+    return tests.sessions(user) if tests else []
+
+
+@app.route("/api/practice/tests/<action>", methods=["POST"])
+@auth_required
+def route_practice_tests(action):
+    common, prac = _practice_mods()
+    tests = _test_rooms() if prac else None
+    if not tests:
+        return jsonify(error="Test mode is not installed."), 503
+    user, err = _practice_target()
+    if err:
+        return jsonify(error=err[0]), err[1]
+    try:
+        data = tests.student(common, _quiz_gate, _practice_open, user, _practice_body(), action)
+        return jsonify(data), 200, {"Cache-Control": "no-store"}
+    except tests.Refused as exc:
+        return jsonify(error=str(exc)), exc.status
+
+
+@app.route("/api/admin/practice/tests/<action>", methods=["POST"])
+@admin_required
+def route_admin_practice_tests(action):
+    common, prac = _practice_mods()
+    tests = _test_rooms() if prac else None
+    if not tests:
+        return jsonify(error="Install the test module and private bank on the course server."), 503
+    roster = {v["user"]: dict(id=k, name=v["name"]) for k, v in sorted(STUDENTS.items())}
+    try:
+        data = tests.instructor(roster, request._session["username"], _practice_body(), action)
+        return jsonify(data), 200, {"Cache-Control": "no-store"}
+    except tests.Refused as exc:
+        return jsonify(error=str(exc)), exc.status
+
+
 @app.route("/api/practice/quests")
 @auth_required
 def route_practice_quests():
@@ -4705,7 +4751,7 @@ def route_practice_quests():
             row.update(kind="escape", levels=len(locks), total=len(locks), stars=None, max_stars=None, attempts=[],
                        cleared=sum(1 for l in locks if "quest-%s-%s" % (tid, l["id"]) in st["cleared"]))
         out.append(row)
-    return jsonify({"quests": out, "now": now, "me": {"id": _USER_TO_SID.get(user, ""), "user": user}})
+    return jsonify({"quests": out, "tests": _test_sessions(user), "now": now, "me": {"id": _USER_TO_SID.get(user, ""), "user": user}})
 
 
 @app.route("/api/practice/quest")
@@ -4991,7 +5037,7 @@ def route_admin_practice_quests():
                     "puzzles": puzzles, "students": students, "sessions": _quest_sessions_count(prac, qs, mod, now, rooms),
                     "review": _quest_review_options(prac, tid, rooms)})
     _quest_legacy(prac)
-    return jsonify({"quests": out, "errors": qs.errors(), "now": now})
+    return jsonify({"quests": out, "tests": _test_sessions(), "errors": qs.errors(), "now": now})
 
 
 @app.route("/api/admin/practice/quests/answers")

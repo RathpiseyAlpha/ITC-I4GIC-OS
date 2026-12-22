@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test · Quiz rooms · OS@itc</title>
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('os-theme')||'dark'}catch(e){}</script>
+<link rel="stylesheet" href="app/exam/exam.css?v=11">
+<link rel="stylesheet" href="app/quiz/quiz.css?v=12">
+<link rel="stylesheet" href="app/quiz/test.css?v=1">
+</head>
+<body>
+<main class="board">
+  <section class="win">
+    <div class="win-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="win-title">quiz rooms / test</span></div>
+    <div class="win-body">
+      <header class="row"><a id="back" class="btn btn-tool" href="quiz-rooms.html">← Quiz rooms</a>
+        <h1 id="title">Test</h1><span id="timing-update" class="good" role="status"></span><strong id="clock"></strong></header>
+      <p id="notice" role="alert"></p>
+      <div id="content">Loading…</div>
+    </div>
+  </section>
+</main>
+<script src="app/js/env.js"></script>
+<script src="app/js/config.js?v=24"></script>
+<script src="app/quiz/quiz-time.js?v=1"></script>
+<script src="app/quiz/test.js?v=1"></script>
+<script src="app/quiz/test-board.js?v=2"></script>
+<script src="app/quiz/test-student.js?v=2"></script>
+</body>
+</html>

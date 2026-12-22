@@ -54,6 +54,16 @@
         return api('/api/admin/practice/quests').then(function (d) {
             T.sync(d.now);
             data = d;
+            var suffix = qs().replace('?', '&');
+            $('new-test').href = 'quiz-test.html?manage=new' + suffix;
+            $('test-list').innerHTML = (d.tests || []).map(function (s) {
+                var state = T.state(s);
+                return '<article class="qr-card s-' + state + '"><div><span class="pill s-' + state + '">' +
+                    (s.released ? 'Released' : LABEL[state]) + '</span></div><h3>' + esc(s.title) + '</h3><span>' +
+                    esc(T.when(s.opens_at)) + ' – ' + esc(T.clock(s.closes_at, s.opens_at)) + '</span><span class="muted">' +
+                    s.minutes + ' min · ' + s.total + ' marks</span><div class="acts"><a class="btn btn-tool" href="quiz-test.html?manage=' +
+                    s.id + suffix + '">Monitor &amp; mark</a></div></article>';
+            }).join('') || '<p class="muted">No tests scheduled.</p>';
             $('screen').classList.add('hidden');
             $('app').classList.remove('hidden');
             // the forms are drawn again only when a schedule changes (and nobody is typing in one: a focused field, not

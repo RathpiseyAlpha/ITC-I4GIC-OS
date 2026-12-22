@@ -408,7 +408,7 @@
     function loginReturnPage() {
         var next = new URLSearchParams(location.search).get('next') || '';
         if (/^lectures\/visualizations\/[a-z-]+-quest\.html\?room=[a-z0-9-]+$/.test(next)) return next;   // a lecture quest room
-        return /^(exam|practice|exam-board|practice-board|quiz-rooms|quiz-board)\.html(\?[^#]*)?$/.test(next) ? next : '';
+        return /^(exam|practice|exam-board|practice-board|quiz-rooms|quiz-board|quiz-test)\.html(\?[^#]*)?$/.test(next) ? next : '';
     }
 
     function finishLogin(name, authenticated) {

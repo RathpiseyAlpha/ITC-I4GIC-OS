@@ -61,7 +61,21 @@
         });
     }
 
+    function testCard(x) {
+        var s = x.schedule, st = T.state(s), finished = ['submitted', 'expired'].includes(s.state);
+        var label = s.score != null ? 'Review result' : finished ? 'View submission' : s.state === 'running' ? 'Resume test' : 'View test';
+        var url = 'quiz-test.html?id=' + s.id + (q.get('api') ? '&amp;api=' + encodeURIComponent(API) : '');
+        var note = s.score != null ? 'Score ' + s.score + ' / ' + s.total : finished ? 'Submitted · awaiting results' :
+            s.state === 'running' ? 'In progress · due ' + T.clock(s.deadline, s.opens_at) : 'One attempt · no hints';
+        return '<article class="qr-card s-' + st + '"><div class="qr-top"><span class="pill s-' + st + '">Test · ' +
+            LABEL[st] + '</span></div><h3>' + esc(s.title) + '</h3><span>' + s.marks.length + ' questions · ' + s.minutes +
+            ' min · ' + s.total + ' marks</span><span class="muted">' + esc(T.when(s.opens_at)) + ' – ' +
+            esc(T.clock(s.closes_at, s.opens_at)) + '</span><b>' + esc(note) + '</b><div class="acts"><a class="btn ' +
+            (st === 'open' && !finished ? 'btn-fill' : 'btn-tool') + '" href="' + url + '">' + label + '</a></div></article>';
+    }
+
     function card(x) {
+        if (x.kind === 'test') return testCard(x);
         var sch = x.schedule, st = T.state(sch), t = T.now();
         var room = esc(x.page) + '?room=' + encodeURIComponent(x.id) + (q.get('api') ? '&amp;api=' + encodeURIComponent(API) : '');
         var times = [];
@@ -91,7 +105,7 @@
         return '<article class="qr-card s-' + st + '" aria-label="' + esc(x.title) + ', ' + esc(LABEL[st]) + '">' +
             '<div class="qr-top"><span class="pill s-' + st + '"><span class="dotlive" aria-hidden="true"></span>' + esc(LABEL[st]) + '</span>' +
             (count ? '<span class="muted">' + count + '</span>' : '') + '</div>' +
-            '<div><h3>' + esc(x.title) + '</h3><span class="lect">' + esc(x.lecture) + ' · ' + esc(x.levels) + (x.kind === 'escape' ? ' locks · in pairs or alone' : ' levels') + '</span></div>' +
+            '<div><h3>' + esc(x.title) + '</h3><span class="lect">Game · ' + esc(x.lecture) + ' · ' + esc(x.levels) + (x.kind === 'escape' ? ' locks · in pairs or alone' : ' levels') + '</span></div>' +
             (times.length ? '<ul class="times">' + times.join('') + '</ul>' : '<p class="hint">No session yet: your instructor sets when it opens.</p>') +
             (blocked ? '<p class="note-off">' + esc(x.closed_why) + '</p>' : '') +
             '<div class="prog"><span>' + esc(x.cleared) + ' / ' + esc(x.total) + (x.kind === 'escape' ? ' locks opened' : ' cleared') + '</span><span class="bar" aria-hidden="true"><i style="width:' + pct + '%"></i></span>' +
@@ -103,7 +117,9 @@
 
     // open rooms first, then the half-XP ones, then the next to open; closed ones last
     function sorted() {
-        return data.quests.slice().sort(function (a, b) {
+        return (data.tests || []).map(function (s) {
+            return {id: 'test-' + s.id, kind: 'test', schedule: s};
+        }).concat(data.quests).sort(function (a, b) {
             var sa = T.state(a.schedule), sb = T.state(b.schedule);
             if (sa !== sb) return ORDER[sa] - ORDER[sb];
             return (T.nextChange(a.schedule) || 9e12) - (T.nextChange(b.schedule) || 9e12);

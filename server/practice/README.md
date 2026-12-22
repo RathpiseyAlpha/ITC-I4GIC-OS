@@ -248,6 +248,51 @@ A quiz is now locked on the server, the way the shell is, by a **quiz session** 
   not released). Also tried in the browser against a local gateway (the pane refuses fullscreen, which gave the `fs_refused` lock and its
   doubling 8, 16, 32 s).
 
+## Individual tests in Quiz Rooms
+
+From **Quiz Board → Create test**, choose the private bank, review the sample paper, and set the window in
+Phnom Penh time. Choose a fixed variant to preview it or leave random assignment enabled. Set the minutes and
+marks per question, then schedule. A new session gives everyone a fresh attempt.
+
+Open **Monitor & mark → Edit schedule** to change the opening time before the first student starts.
+You can change the closing time and duration until the room closes. Duration is measured from each student's
+original start. Shortening the test can end attempts immediately. Review the warning before saving.
+
+During a test, **Extend time** adds the chosen number of minutes to both the per-student duration and the
+closing time. Pick +5, +10, +15 or enter a custom amount, then select **Apply extension**. The total duration
+can be up to 240 minutes. Active timers refresh automatically within a few seconds. New attempts get the updated
+duration. Submitted and expired attempts stay final. **Close now** ends all active attempts immediately.
+
+Students use **Quiz Rooms → View test → Start test**. The timer begins when the server first admits the
+student through the fullscreen quiz gateway. Each attempt ends at the earlier of its own deadline and room
+close. Reopening the page resumes the same attempt. The gateway's practice lock and wait apply. Only answers
+saved by the server before the deadline count. The interface shows save status and asks before final submission.
+
+Use **Monitor & mark** to follow the roster. Open a finished paper to grade its written responses and leave
+feedback. Each objective field has equal weight within its question. Automatic question scores are rounded to
+two decimals. Blank responses earn zero. Written marks use half-point steps. **Release results** is available
+after closing and completing all written marking. Release freezes the marks and shows each student their own
+paper, explanations and feedback. Avoid releasing a paper while another group is still using the same questions.
+Test scores are separate from practice XP and do not change course grade weights.
+
+### Installation and storage
+
+Copy the private question bank from `server/practice/private/tests/semaphores.py` to the same location in the
+server checkout over the course's private transfer channel. Git deliberately excludes this folder. Keep it off
+static hosting. Use the existing practice-enabled `examctl install` configuration and restart the presence API.
+The installer copies `testrooms.py` and installs private banks under `/opt/itc-os-exam/practice/private/tests`
+with the same restricted permissions as game keys. Publish the updated portal assets including `quiz-test.html`.
+The quiz gateway and roster are shared with the games.
+
+Each session snapshots all variants under `/srv/practice/tests/<id>/`, together with session metadata and a
+versioned JSON answer record per student. Protect this directory as assessment data. There is no background
+timer job. The API derives expiration from the server clock on every read and rejects late writes. A new bank
+defines TITLE, MINUTES, FORMS and paper(index) for zero-based variants. Questions have title, prompt, optional
+code, marks, explain, and fields. Each field has a label and either an answer with optional choices in options,
+or a single written field per written question.
+
+Run `python3 server/practice/test_testrooms.py` in Linux or WSL. It uses an isolated test roster and sample bank.
+
 ## Lecture quests: the quiz rooms (2026-12-16)
 
 A lecture topic's puzzle game (first: `lectures/visualizations/semaphore-quest.html`, Topic 7) played for XP. The quiz rooms have

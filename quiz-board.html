@@ -26,9 +26,10 @@
           <p class="prompt head-title"><span class="p-user" id="me">instructor</span>@<span class="p-host">itc-os</span>:<span class="p-path">~</span>$ quiz board</p>
           <div class="head-actions"><a class="btn btn-tool" href="practice-board.html" id="to-practice">practice board ▶</a></div></div>
       </div>
-      <p class="hint">Each quiz room is a lecture topic's puzzle page played for XP. Students find the rooms on the <b>Quiz rooms</b> page and play a room in full screen,
-        only between its opening and closing times. A room can keep a half-XP window after it closes. The Watch examples and anonymous play stay open on the public page at all times.
-        Times are Phnom Penh time.</p>
+      <div class="acts"><h2 style="margin:0">Tests</h2><span class="grow"></span><a id="new-test" class="btn btn-fill" href="quiz-test.html?manage=new">+ Create test</a></div>
+      <div id="test-list" class="qr-grid"></div>
+      <h2 style="margin:0">Games</h2>
+      <p class="hint">Games award XP. Tests use individual marks. All times are in Phnom Penh time.</p>
       <div class="job hidden" id="job" role="status" aria-live="polite"></div>
       <p class="note-off hidden" id="errors"></p>
       <div id="rooms" style="display:grid;gap:14px"><p class="muted">loading…</p></div>
@@ -39,6 +40,6 @@
 <script src="app/js/env.js"></script>
 <script src="app/js/config.js?v=24"></script>
 <script src="app/quiz/quiz-time.js?v=1"></script>
-<script src="app/quiz/quiz-board.js?v=21"></script>
+<script src="app/quiz/quiz-board.js?v=22"></script>
 </body>
 </html>

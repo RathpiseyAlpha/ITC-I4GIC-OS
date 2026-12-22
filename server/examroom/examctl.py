@@ -307,7 +307,7 @@ def install_practice(a):
     mkdir(dst, 0o755)
     mkdir(dst / "scenarios", 0o755)
     mkdir(dst / "drills", 0o755)   # the Linux skill roadmap's drills (public, like the Easy to Hard scenarios)
-    for name in ("practice.py", "kit.py", "drillkit.py", "quizzes.py", "quests.py", "questkit.py", "escape.py", "collect.py", "runner.py"):
+    for name in ("practice.py", "kit.py", "drillkit.py", "quizzes.py", "quests.py", "questkit.py", "escape.py", "testrooms.py", "collect.py", "runner.py"):
         say(("[dry-run] " if DRY else "+ ") + "install %s -> %s" % (src / name, dst / name))
         if not DRY:
             shutil.copy2(src / name, dst / name)
@@ -342,6 +342,18 @@ def install_practice(a):
     say("practice: %d quizzes (keys, private)" % len(quiz_files))
     if not quiz_files:
         say("note: no quizzes: copy server/practice/private/quizzes/*.py here first (they are not in git)")
+    tests = src / "private" / "tests"
+    papers = sorted(f for f in tests.glob("*.py") if not f.name.startswith("_"))
+    dest = dst / "private" / "tests"
+    mkdir(dest, 0o750, "root", GROUP_EXAM)
+    for f in papers:
+        if not DRY:
+            shutil.copy2(f, dest / f.name)
+            os.chmod(dest / f.name, 0o640)
+            shutil.chown(dest / f.name, "root", GROUP_EXAM)
+    say("practice: %d private test banks" % len(papers))
+    if not papers:
+        say("note: copy server/practice/private/tests/*.py here for graded quiz rooms")
     qsrc = src / "private" / "quests"   # the lecture quests' levels with their reference answers: private (not in git)
     quest_files = sorted(f for f in qsrc.glob("*.py") if not f.name.startswith(("_", "test"))) if qsrc.is_dir() else []
     mkdir(dst / "private" / "quests", 0o750, "root", GROUP_EXAM)
