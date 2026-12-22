@@ -29,6 +29,7 @@ Step-through, animated explanations of OS concepts. Each file is **self-containe
 | [pc-sandbox.html](pc-sandbox.html) | Semaphore sandbox: place `wait()` and `signal()` yourself, interleave producer and consumer, and see data loss, races or deadlock reported live | Week 8 (Ch 8) |
 | [dining-philosophers.html](dining-philosophers.html) | Dining philosophers: find the schedule that deadlocks the table, then try three fixes | Week 8 (Ch 8) |
 | [readers-writers.html](readers-writers.html) | Readers–writers: who gets in, who waits and who starves under three policies | Week 8 (Ch 8) |
+| [deadlock-lesson.html](deadlock-lesson.html) | **Teaching mode** for deadlock: a 17-chapter animated walk-through (102 steps): the four conditions, resource-allocation graphs, prevention, safe states and the banker's algorithm, detection and recovery, with real-world examples. Player: `lesson-engine.js` and `.css`; numbers: `deadlock-data.js`; test: `node tools/test_deadlock_lesson.cjs` | Week 9, before Activity 7 |
 | [rag-deadlock.html](rag-deadlock.html) | Resource Allocation Graph & cycle-based deadlock detection (single-instance) | Activity 7 · Task 1 |
 | [bankers-algorithm.html](bankers-algorithm.html) | Banker's Algorithm: safety check + resource requests | Activity 7 · Task 2 |
 | [deadlock-detection.html](deadlock-detection.html) | Multi-instance deadlock detection (reduction algorithm) — shows a cycle that is *not* a deadlock | Activity 7 · Task 1 extension |

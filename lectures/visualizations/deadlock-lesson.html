@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script>try{var t=localStorage.getItem('os-theme')||'light';if(t==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
+<script src="viz-text.js"></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Deadlock — Teaching mode</title>
+<link rel="stylesheet" href="lesson-engine.css">
+<link rel="stylesheet" href="os-theme.css">
+</head>
+<body>
+<header>
+  <a class="back" href="index.html">&larr; All visualizations</a>
+  <div><h1>Deadlock — Teaching mode</h1><div class="sub">An animated walk-through: draw it as a graph, then prevent it, avoid it, or find and repair it. Click the picture or press → to go on; Space plays it like a video.</div></div>
+</header>
+<div id="player"></div>
+
+<script src="lesson-engine.js"></script>
+<script src="deadlock-data.js"></script>
+<script>
+/* ======================================================================================
+   Helpers: every verdict, ring and Work vector on this page is computed from deadlock-data.js
+   ====================================================================================== */
+const {G,NAMES,COLS,BANK,DET,UNITS,ORDER,ASK,asg,req,claim}=DL;
+const tup=v=>'('+v.join(', ')+')';
+const names=l=>l.map(i=>NAMES[i]).join(', ');
+const copy=g=>({inst:{...g.inst},threads:g.threads.slice(),edges:JSON.parse(JSON.stringify(g.edges)),done:[]});
+const TR=44;                                              // radius of a thread
+/* Draw a graph: at = place of each node, g = {inst, threads, edges, done}. o.ring: colour the ring; o.stuck: colour who can never finish */
+function gv(at,g,o={}){
+  g={done:[],...g};
+  const v=[], R={}, ring=o.ring?DL.ring(g.edges):[], dead=o.stuck?DL.stuck(g.inst,g.edges,g.threads.filter(t=>!g.done.includes(t))):[];
+  for(const r of Object.keys(g.inst)){ if(!at[r]) continue; const held=Object.values(g.edges).filter(e=>e.kind==='asg'&&e.r===r).map(e=>e.dot);
+    R[r]=res(r,at[r][0],at[r][1],(o.label&&o.label[r])||r,g.inst[r],held,{low:at[r][2]==='low',tone:o.hot===r?'hot':'plain',...(o.res||{})}); v.push(R[r]); }
+  for(const t of g.threads){ if(!at[t]) continue; const fin=g.done.includes(t), bad=dead.includes(t), w=Object.values(g.edges).some(e=>e.t===t&&e.kind==='req');
+    v.push(circ(t,at[t][0],at[t][1],TR,t,{fs:28,tone:fin?'done':bad?'bad':'pa',sub:fin?'finished':w?'waits':''})); }
+  for(const [k,e] of Object.entries(g.edges)){ if(!at[e.t]||!at[e.r]) continue;
+    const T=at[e.t], q=R[e.r], c=ring.includes(k)?'bad':undefined, d=e.kind==='asg'?dotAt(q,e.dot):null;
+    if(o.seg){ const s=o.seg(e,T,q,d); if(s){ v.push(edge('e-'+k,s[0],s[1],e.kind,{c})); continue; } }
+    if(d){ const L=Math.hypot(T[0]-d[0],T[1]-d[1]); v.push(edge('e-'+k,d,[T[0]-(T[0]-d[0])/L*(TR+7),T[1]-(T[1]-d[1])/L*(TR+7)],'asg',{c})); }
+    else { const dx=q.cx-T[0], dy=q.cy-T[1], L=Math.hypot(dx,dy), s=Math.min((q.wide/2+7)/Math.max(1e-6,Math.abs(dx)),(q.tall/2+7)/Math.max(1e-6,Math.abs(dy)));
+      v.push(edge('e-'+k,[T[0]+dx/L*(TR+3),T[1]+dy/L*(TR+3)],[q.cx-dx*s,q.cy-dy*s],e.kind,{c})); } }
+  return v;
+}
+const run=(n)=>Array.from({length:n},()=>m=>{ DL.move(m.g.inst,m.g.edges,m.g.threads,m.g.done); });
+const say=(k,x,y,w,h,title,text,tone,o={})=>box(k,x,y,w,h,{title,sub:text,tone:tone||'plain',left:1,...o});
+const MAP=[['Model','draw who holds what'],['Prevent','make it impossible'],['Avoid','refuse the risky request'],['Detect','find it and repair it']];
+const mapView=(on,y=230)=>MAP.flatMap(([t,s],i)=>[box('mp'+i,50+i*302,y,260,130,{title:t,sub:s,tone:i===on?'hot':'plain'}), i?arr('ma'+i,[[50+i*302-38,y+65],[50+i*302-6,y+65]],{c:'muted'}):null]);
+const miniMap=on=>MAP.map(([t],i)=>box('mm'+i,800+i*110,60,102,38,{title:t,fs:17,tone:i===on?'hot':'plain'}));
+
+/* ======================================================================================
+   OPENING
+   ====================================================================================== */
+ICON.db='<svg viewBox="0 0 48 48"><ellipse cx="24" cy="11" rx="16" ry="6" fill="none" stroke="currentColor" stroke-width="3"/><path d="M8 11 V37 Q24 47 40 37 V11 M8 24 Q24 34 40 24" fill="none" stroke="currentColor" stroke-width="3"/></svg>';
+ICON.car='<svg viewBox="0 0 48 48" style="width:80px;height:80px"><rect x="13" y="4" width="22" height="40" rx="8" fill="var(--pa)"/><rect x="16" y="13" width="16" height="8" rx="2" fill="var(--panel)"/><rect x="17" y="33" width="14" height="5" rx="2" fill="var(--panel)" opacity=".7"/></svg>';
+
+scene('Where we left off', ()=>({s:0,h:0,w:0,c:0}), [
+  {cap:'Today: when everyone waits, and nobody can move.', more:'Topic 9, Deadlock. We learn to draw it, to stop it, and to repair it.', do:[m=>{}]},
+  {cap:'Topic 7: two transfers locked two accounts in opposite order, and both stopped for ever.', more:'Each one held a lock and waited for the lock the other one held.', dt:800, do:[m=>{m.s=1}, m=>{m.h=1}, m=>{m.w=1}]},
+  {cap:'We fixed that one by hand. How do we do it for <b class="kacc">any</b> program?', more:'We need a way to draw any situation, rules to read the drawing, and a choice of cures.', dt:800, do:[m=>{m.s=2;m.c=1}, m=>{m.c=2}]},
+  {cap:'Four cars, each waiting for the car on its right. What rule would have prevented it?', more:'Think of your own answer first. Each car already stands in the way of another one.', dt:500, do:[m=>{m.s=3;m.c=0}, m=>{m.c=1}, m=>{m.c=2}, m=>{m.c=3}, m=>{m.c=4}]}
+], m=>{
+  if(m.s===0) return [txt('t1',140,200,1000,'Deadlock',{size:104,serif:1,align:'center'}), txt('t2',140,340,1000,'When everyone waits, and nobody can move',{size:34,color:'muted',align:'center'}),
+                      txt('t3',140,400,1000,'Operating Systems · Topic 9',{size:22,color:'acc',align:'center',weight:700})];
+  if(m.s===3){ const cx=640, cy=322, v=[box('ro1',cx-85,64,170,516,{tone:'fillbase'}), box('ro2',330,cy-85,620,170,{tone:'fillbase'})];
+    const K=[['S',cx+42,cy+135,0],['E',cx+135,cy-42,-90],['N',cx-42,cy-135,180],['W',cx-135,cy+42,90]];
+    K.forEach(([k,x,y,r])=>v.push({...box('car'+k,x-40,y-40,80,80,{icon:'car',tone:'fillbase'}),rot:r}));
+    const P=[[[cx+62,cy+92],[cx+118,cy+2]],[[cx+92,cy-62],[cx+2,cy-118]],[[cx-62,cy-92],[cx-118,cy-2]],[[cx-92,cy+62],[cx-2,cy+118]]];
+    P.slice(0,m.c).forEach((p,i)=>v.push(edge('cw'+i,p[0],p[1],'req',{c:'bad'})));
+    v.push(txt('cq',40,130,270,'Each driver obeys the rule: give way to the right.',{size:24,color:'muted'}), txt('cq2',980,130,260,'Nobody did anything wrong. Nobody can move.',{size:24,color:'bad',weight:700}));
+    return v; }
+  const x0=60, v=[circ('A1',x0+60,320,56,'T1',{tone:m.w?'bad':'pa',fs:32}), circ('A2',x0+500,320,56,'T2',{tone:m.w?'bad':'pb',fs:32}),
+    box('ac1',x0+190,110,190,100,{title:'7310',sub:m.h?'locked by T1':'account',tone:m.h?'lock':'plain'}), box('ac2',x0+190,430,190,100,{title:'8420',sub:m.h?'locked by T2':'account',tone:m.h?'lock':'plain'})];
+  if(m.h) v.push(arr('h1',[[x0+186,170],[x0+98,272]],{c:'lock',wd:5}), arr('h2',[[x0+384,470],[x0+462,368]],{c:'lock',wd:5}));
+  if(m.w) v.push(arr('w1',[[x0+98,368],[x0+186,470]],{c:'bad',dash:1}), arr('w2',[[x0+462,272],[x0+384,170]],{c:'bad',dash:1}));
+  if(m.s===1) v.push(say('ex1',760,190,440,250,'Topic 7','<span style="font-size:21px">T1 pays from 7310 to 8420.<br>T2 pays from 8420 to 7310.<br>Solid: holds. Dashed: waits.</span>'));
+  if(m.c>=1) v.push(say('qa',720,120,500,190,'How do we know?','<span style="font-size:21px">Given any program and any moment: is somebody stuck for ever?</span>','hot'));
+  if(m.c>=2) v.push(say('qb',720,340,500,190,'What can we do?','<span style="font-size:21px">Make it impossible, refuse the risky step, or find it and repair it.</span>','hot'));
+  return v;
+});
+
+scene('Why it matters', ()=>({s:0,n:0}), [
+  {cap:'Anything that locks more than one thing can deadlock.', more:'In every example, somebody keeps one thing while waiting for another.', dt:450, do:[1,2,3,4,5,6].map(n=>m=>{m.n=n})},
+  {cap:'The program does not crash. It just <b class="kbad">stops</b>, with no error message.', more:'No exception and no crash report. The CPU is idle and the log simply ends.', dt:700, do:[m=>{m.s=1;m.n=1}, m=>{m.n=2}, m=>{m.n=3}, m=>{m.n=4}, m=>{m.n=5}]},
+  {cap:'It depends on timing, so testing may never show it.', more:'The same code, the same two threads. Only the moment of the switch is different.', dt:900, do:[m=>{m.s=2;m.n=1}, m=>{m.n=2}]}
+], m=>{
+  if(m.s===0){ const W=[['Databases','Two transactions update the same two rows, in opposite order.'],['Connection pools','Each request holds one connection and waits for a second.'],['Kernels and drivers','Thousands of locks, taken from many places in the code.'],
+      ['Desktop and phone apps','The screen waits for a worker; the worker waits for the screen.'],['Robots in a warehouse','Two robots meet in one narrow aisle. Neither can back out.'],['Payments','Two transfers between the same two accounts.']];
+    return W.slice(0,m.n).map(([t,s],i)=>box('w'+i,60+(i%3)*400,96+Math.floor(i/3)*236,370,206,{title:t,sub:'<span style="font-size:20px">'+s+'</span>'})); }
+  if(m.s===1){ const L=['10:41:07.120  812 locked order 55','10:41:07.121  813 locked stock 42','10:41:07.122  812 waiting for stock 42 …','10:41:07.122  813 waiting for order 55 …',''];
+    const v=[code('log',60,130,700,L.map((l,i)=>i<m.n?l:''),{head:'server log',mark:['','','bad','bad','']})];
+    if(m.n>=5) v.push(box('s1',820,120,190,150,{title:'<span style="font-size:44px">0%</span>',sub:'CPU'}), box('s2',1040,120,190,150,{title:'<span style="font-size:44px">0</span>',sub:'errors'}),
+      box('s3',820,300,410,150,{title:'<span style="font-size:44px;color:var(--bad)">0</span>',sub:'requests finished since 10:41:07',tone:'zbad'}));
+    return v; }
+  const v=[], row=(y,name,S)=>{ v.push(txt('n'+name+y,50,y+14,60,name,{weight:800,size:24}), box('r'+name+y,120,y+26,1110,4,{tone:'rail'})); S.forEach(([x,w,t,tone],i)=>v.push(box('b'+y+'-'+i,x,y,w,56,{title:t,fs:18,tone}))); };
+  v.push(txt('h1',50,76,800,'Most of the time',{color:'ok',weight:700,size:22}));
+  row(112,'T0',[[130,120,'lock A','lock'],[256,120,'lock B','lock'],[382,120,'work','ok'],[508,150,'unlock both','plain']]);
+  row(192,'T1',[[670,120,'lock B','lock'],[796,120,'lock A','lock'],[922,120,'work','ok'],[1048,150,'unlock both','plain']]);
+  if(m.n>=2){ v.push(txt('h2',50,300,900,'Once in a while: the scheduler switches after the first lock',{color:'bad',weight:700,size:22}));
+    row(340,'T0',[[130,120,'lock A','lock'],[382,820,'waits for B …','bad']]); row(420,'T1',[[256,120,'lock B','lock'],[508,694,'waits for A …','bad']]);
+    v.push(pill('sw',420,512,'same code, other timing: deadlock',{tone:'bad'})); }
+  return v;
+});
+
+const GOALS=[['State the four conditions, and tell deadlock from livelock','and from starvation'],['Draw a resource-allocation graph and read it','from a program to a graph to a verdict'],
+  ['Prevent deadlock by breaking one condition','and say what it costs'],["Decide with the banker's algorithm if a request is safe",'Need, Available, and a safe sequence'],['Detect a deadlock and choose how to recover','who is stuck, and who has to give way']];
+scene("Today's goals", ()=>({s:0,n:0}), [
+  {cap:'By the end of this lesson you will be able to do five things.', more:'Each chapter shows at the top which goal it serves. The last chapter checks all five.', dt:500, do:[1,2,3,4,5].map(n=>m=>{m.n=n})},
+  {cap:'The road: draw it, then three ways to deal with it.', more:'First a picture that works for every program. Then prevention, avoidance, and detection with recovery.', dt:500, do:[m=>{m.s=1}]}
+], m=>{
+  if(m.s===1) return mapView(-1);
+  const v=[]; GOALS.slice(0,m.n).forEach(([t,s],i)=>{ const y=92+i*96; v.push(circ('gn'+i,110,y+40,34,''+(i+1),{tone:'hot',fs:28}), box('g'+i,170,y,830,80,{title:t,sub:s,left:1}), pill('gc'+i,1030,y+18,chaptersFor(i+1))); });
+  return v;
+});
+
+/* ======================================================================================
+   PART 1. WHAT A DEADLOCK IS
+   ====================================================================================== */
+scene('Resources, and how threads use them', ()=>({s:0,dots:false,at:'res',ph:-1,t2:false}), [
+  {cap:'A system is <b class="kpa">threads</b> that want <b>resources</b>.', more:'A resource is anything a thread must have before it can go on: a printer, a file, memory, a lock.', do:[m=>{}]},
+  {cap:'A resource type has one or more identical <b class="kacc">instances</b>. We draw a dot for each.', more:'One printer: one dot. A pool of 3 connections: three dots, and any of them will do.', do:[m=>{m.dots=true}]},
+  {cap:'Every use has three steps: <b>request, use, release</b>.', more:'The operating system, or a library, gives the instance out and takes it back.', dt:1000, do:[m=>{m.ph=0}, m=>{m.ph=1;m.at='T0'}, m=>{m.ph=2;m.at='res'}]},
+  {cap:'If no instance is free, the request <b class="kbad">waits</b>.', more:'T0 has the only printer again. T2 asks for it and is put to sleep until T0 gives it back.', dt:900, do:[m=>{m.ph=-1;m.at='T0'}, m=>{m.t2=true}]}
+], m=>{
+  const v=['T0','T1','T2'].map((t,i)=>circ(t,250,140+i*165,TR+6,t,{fs:30,tone:t==='T2'&&m.t2?'bad':'pa',sub:t==='T2'&&m.t2?'waits':''}));
+  v.push(res('RP',900,190,'Printer',m.dots?1:0,m.at==='res'?[]:[0],{wide:240,tall:110}), res('RC',900,420,'Connection pool',m.dots?3:0,[],{wide:240,tall:110}));
+  if(m.at==='T0') v.push(tok('dt',316,126,{s:28}), arr('hold',[[780,178],[352,142]],{c:'lock',wd:5}), txt('hl',500,112,160,'T0 has it',{color:'lock',weight:700,size:20,align:'center'}));
+  if(m.t2) v.push(arr('wt',[[304,452],[776,222]],{c:'bad',dash:1}));
+  if(m.ph>=0) ['request','use','release'].forEach((p,i)=>v.push(box('ph'+i,420+i*110,500,104,56,{title:p,fs:19,tone:i===m.ph?'hot':'plain'})));
+  return v;
+});
+
+const SQ={T0:[170,170],R2:[500,170],T1:[500,450],R1:[170,450,'low']};
+scene('The four conditions', ()=>({s:0,n:0,brk:0,g:copy({inst:{R1:1,R2:1},threads:['T0','T1'],edges:{}})}), [
+  {cap:'<b class="kacc">Mutual exclusion</b>: only one holder at a time.', more:'T0 has R1 and T1 has R2. Nobody else can use them now.', dt:700, do:[m=>{m.n=1;m.g.edges.a=asg('R1','T0')}, m=>{m.g.edges.b=asg('R2','T1')}]},
+  {cap:'<b class="kacc">Hold and wait</b>: keep one, ask for another.', more:'T0 still holds R1 while it waits for R2.', do:[m=>{m.n=2;m.g.edges.f=req('T0','R2')}]},
+  {cap:'<b class="kacc">No preemption</b>: nobody can take it away.', more:'Only T1 can give R2 back, and only when T1 has finished with it.', do:[m=>{m.n=3}]},
+  {cap:'<b class="kacc">Circular wait</b>: the waiting closes into a ring.', more:'T0 waits for T1, and T1 waits for T0. With more threads the ring is longer, but it is the same ring.', do:[m=>{m.n=4;m.g.edges.c=req('T1','R1')}]},
+  {cap:'All four at once, or no deadlock. Remove <b class="kok">any one</b> and the ring opens.', more:'That is the plan for prevention in chapter 9: choose one condition and make it impossible.', dt:1100,
+   do:[1,2,3,4].map(k=>m=>{ m.brk=k; const E={1:{},2:{a:asg('R1','T0'),b:asg('R2','T0'),c:req('T1','R1')},3:{a:asg('R1','T1'),b:asg('R2','T1'),f:req('T0','R2')},4:{a:asg('R1','T0'),b:asg('R2','T0'),c:req('T1','R1')}}; m.g.edges=E[k]; })},
+  {cap:'Do not mix them up: <b>deadlock</b>, <b>livelock</b>, <b>starvation</b>.', more:'In all three a thread makes no progress. Only in a deadlock is a whole group blocked by its own members.', dt:600, do:[m=>{m.s=1;m.n=1}, m=>{m.n=2}, m=>{m.n=3}]}
+], m=>{
+  if(m.s===1){ const L=[['Deadlock','A group of threads is <b>blocked</b>. Each one waits for another one in the group.','They sleep. Nothing will wake them.','bad'],['Livelock','The threads are <b>busy</b>. Each keeps trying, fails, and tries again.','The CPU works; the program does not advance.','lock'],
+      ['Starvation','One thread is <b>always passed over</b> while the others go on.','The system works, but not for that thread.','pb']];
+    return L.slice(0,m.n).map(([t,a,b,c],i)=>box('lv'+i,50+i*400,110,380,330,{title:'<span style="font-size:32px">'+t+'</span>',sub:'<span style="font-size:22px;line-height:1.4;color:var(--ink)">'+a+'</span><br><br><span style="font-size:19px">'+b+'</span>',tone:c==='bad'?'zbad':c,left:1})); }
+  const K=[['Mutual exclusion','one holder at a time','share it: no holder at all'],['Hold and wait','keep one, ask for another','T0 takes both at once, T1 holds nothing'],['No preemption','nobody can take it away','R1 is taken from T0 and given to T1'],['Circular wait','the waiting forms a ring','both take R1 first, then R2']];
+  const v=gv(SQ,m.g,{ring:true,stuck:true});
+  if(!m.brk){ if(m.g.edges.a) v.push(txt('l1',60,300,96,'held by',{size:18,color:'pa',weight:700,align:'right'})); if(m.g.edges.f) v.push(txt('l2',270,132,110,'waits for',{size:18,color:'pb',weight:700,align:'center'})); }
+  if(m.n===3&&!m.brk) v.push(pill('np',150,520,'✗ T0 cannot take R2 from T1',{tone:'bad'}));
+  if(m.brk) v.push(pill('ok',190,290,m.brk===1?'✓ nobody has to wait':'✓ no ring: no deadlock',{tone:'ok'}));
+  K.slice(0,m.n).forEach(([t,a,b],i)=>v.push(box('c'+i,690,78+i*126,540,108,{title:(i+1)+'. '+t,sub:'<span style="font-size:19px">'+(m.brk>i?'✓ broken: '+b:a)+'</span>',left:1,tone:m.brk===i+1?'ok':m.brk>i?'ok':i===m.n-1&&!m.brk?'hot':'plain'})));
+  return v;
+});
+
+/* ======================================================================================
+   PART 2. MODELLING WITH A GRAPH
+   ====================================================================================== */
+const AT6={T0:[170,170],R1:[520,170],T1:[170,440],R2:[520,440,'low']};
+const nodeV=g=>'{ '+g.threads.concat(Object.keys(g.inst)).join(', ')+' }';
+const edgeE=g=>Object.values(g.edges).map(e=>e.kind==='asg'?e.r+' → '+e.t:e.t+' → '+e.r);
+scene('The resource-allocation graph', ()=>({n:0,g:copy({inst:{R1:1,R2:2},threads:['T0','T1'],edges:{}}),seen:[]}), [
+  {cap:'A circle is a <b class="kpa">thread</b>. A box is a <b>resource type</b>, with one dot for each instance.', more:'R1 has one instance and R2 has two. An empty dot is free; a full dot is held by somebody.', do:[m=>{m.n=1}]},
+  {cap:'<b class="kpb">Request edge</b>, from thread to resource: “I am waiting for one of these.”', more:'T1 asked for R1 and is waiting. It points to the box, because any instance will do.', do:[m=>{m.n=2;m.g.edges.c=req('T1','R1')}]},
+  {cap:'<b class="kpa">Assignment edge</b>, from dot to thread: “this one is yours.”', more:'It starts at one dot, because T0 holds that instance. This is why T1 has to wait.', do:[m=>{m.n=3;m.g.edges.a=asg('R1','T0')}]},
+  {cap:'Granted: the request edge <b class="kacc">turns round</b> and becomes an assignment edge.', more:'T0 asks for R2. A dot is free, so the request is granted at once.', dt:1200, do:[m=>{m.n=4;m.g.edges.b=req('T0','R2')}, m=>{m.g.edges.b=asg('R2','T0',0)}]},
+  {cap:'Released: the edge disappears, and the dot is free for the next one.', more:'T0 gives R1 back. T1 was waiting for it, so its edge turns round too.', dt:1200, do:[m=>{m.n=5;delete m.g.edges.a}, m=>{m.g.edges.c=asg('R1','T1')}]},
+  {cap:'The graph is a <b>photograph of one moment</b>: a set of nodes V and a set of edges E.', more:'A moment later the picture may be different. To find a deadlock we look at one photograph at a time.', do:[m=>{m.n=6}]}
+], m=>{
+  const D=[['The nodes','circle = thread<br>box = resource type<br>dot = one instance'],['Request edge','T1 → R1<br>dashed, thread to box<br>“I am waiting”'],['Assignment edge','R1 → T0<br>solid, dot to thread<br>“this one is yours”'],['Granted','T0 → R2 becomes R2 → T0<br>the same edge, turned round'],['Released','R1 → T0 is gone<br>then T1 gets R1']];
+  const v=gv(AT6,m.g); if(m.n>=2) v.push(legend('leg',60,548,m.n>=3?['req','asg']:['req']));
+  if(m.n<6) v.push(say('d',760,170,460,240,'<span style="font-size:30px">'+D[m.n-1][0]+'</span>','<span style="font-size:23px;line-height:1.55;color:var(--ink)">'+D[m.n-1][1]+'</span>','hot'));
+  else v.push(say('V',720,130,510,130,'V, the nodes','<span style="font:600 23px var(--mono);color:var(--ink)">'+nodeV(m.g)+'</span>'), say('E',720,290,510,130,'E, the edges','<span style="font:600 23px var(--mono);color:var(--ink)">{ '+edgeE(m.g).join(', ')+' }</span>'));
+  return v;
+});
+
+const AT7={P:[900,180],T0:[700,440],T1:[900,440],T2:[1100,440]}, POOL={label:{P:'connection pool'},res:{gap:200,wide:520,tall:96}};
+const poolSeg=(e,T,q,d)=>e.kind==='asg'?[d,[T[0]+(d[0]-T[0])*.12,T[1]-TR-7]]:[[T[0]+30,T[1]-TR+6],[T[0]+30,q.cy+q.tall/2+7]];
+const HANDLER=['handler() {','  a = pool.take();','  b = pool.take();','  … use a and b …','  pool.give(a, b);','}'];
+scene('From code to a graph', ()=>({g:copy({inst:{P:3},threads:[],edges:{}}),pc:-1,nodes:false,sem:false,ask:false}), [
+  {cap:'Three request handlers run this code. The pool has 3 connections.', more:'Each one takes a connection for the main query, then a second one while it still holds the first.', do:[m=>{m.pc=0}]},
+  {cap:'<b class="kacc">First, the nodes</b>: one circle per thread, one box per resource, one dot per instance.', more:'Three threads and one resource type with three instances.', do:[m=>{m.nodes=true;m.g.threads=['T0','T1','T2']}]},
+  {cap:'<b class="kacc">Next, choose a moment</b>: here, each thread has run its first line.', more:'Choose the most dangerous moment you can think of. Every dot is held now.', dt:700, do:[0,1,2].map(i=>m=>{m.pc=1;m.g.edges['a'+i]=asg('P','T'+i,i)})},
+  {cap:'<b class="kacc">Then the next line</b>: a request that cannot be met is a request edge.', more:'All three want a second connection, and no dot is free.', dt:700, do:[0,1,2].map(i=>m=>{m.pc=2;m.g.edges['b'+i]=req('T'+i,'P')})},
+  {cap:'A lock or a pool semaphore is a resource too. Starting value = number of dots.', more:'Only if the thread that takes it gives it back. A semaphore that forces an order starts at 0, and nobody holds it.', do:[m=>{m.sem=true}]},
+  {cap:'Now read the graph. Is this a deadlock?', more:'Decide before you go on. The next chapter gives the rules.', do:[m=>{m.sem=false;m.ask=true}]}
+], m=>{
+  const v=[code('hc',40,100,500,HANDLER,{mark:HANDLER.map((_,i)=>i===m.pc?'hot':'')})];
+  if(m.pc>=0) [0,1,2].forEach(i=>v.push(tok('pc'+i,400+i*42,100+12+m.pc*29.5,{s:32,label:'T'+i,tone:'item'})));
+  if(m.nodes) v.push(...gv(AT7,m.g,{...POOL,seg:poolSeg})); if(m.nodes&&m.pc>=1) v.push(legend('leg',640,548,m.pc>=2?['req','asg']:['asg']));
+  if(m.sem) v.push(sem('sm',60,370,'pool','3',{w:200,h:76,sub:'starting value'}), arr('sa',[[268,408],[590,408],[590,180],[632,180]],{c:'lock',dash:1}), txt('st',60,462,440,'semaphore pool = 3: three dots',{size:22,color:'lock',weight:700}));
+  if(m.ask) v.push(box('ask',60,360,460,140,{title:'<span style="font-size:32px">Deadlock, or not?</span>',sub:'<span style="font-size:20px">three dots, three threads, three requests</span>',tone:'hot'}));
+  return v;
+});
+
+const LAY={none:{T0:[190,310],R1:[430,310],T1:[680,170],T2:[680,450],R2:[680,300]},
+  single:{T0:[430,170],R2:[720,170],T1:[720,450],R1:[430,450,'low'],T2:[160,450],R3:[160,170]},
+  several:{T1:[250,310],R1:[490,160],T3:[740,310],R2:[490,460,'low'],T2:[760,110],T4:[210,500]}};
+LAY.none.R2=[900,170];
+scene('Reading the graph', ()=>({l:'none',g:copy(G.none),show:0,ring:false,stuck:false,v:0}), [
+  {cap:'<b class="kok">No cycle: no deadlock.</b> Somebody can finish, then the next one.', more:'T0 waits for nothing. It finishes, R1 goes to T1, then to T2.', dt:950, do:[m=>{m.v=1}].concat(run(5))},
+  {cap:'One instance of each type, and a <b class="kbad">cycle: deadlock.</b>', more:'Follow the arrows: T0 → R2 → T1 → R1 → T0. You are back where you started.', dt:900, do:[m=>{m.l='single';m.g=copy(G.single);m.v=0}, m=>{m.ring=true;m.v=2}]},
+  {cap:'T2 is not in the ring, yet it is <b class="kbad">stuck too</b>.', more:'It waits for R1, and the thread that holds R1 will never let go.', do:[m=>{m.stuck=true;m.v=3}]},
+  {cap:'Several instances, and a cycle: <b class="kacc">look closer</b>.', more:'T1 → R1 → T3 → R2 → T1 is a ring. But two threads outside the ring wait for nothing.', dt:900, do:[m=>{m.l='several';m.g=copy(G.several);m.stuck=false;m.ring=false;m.v=0}, m=>{m.ring=true;m.v=4}]},
+  {cap:'T2 finishes and gives back an R1. T1 takes it, and <b class="kok">the ring opens</b>.', more:'Then T1 finishes and frees an R2 for T3. A cycle, but no deadlock.', dt:950, do:[m=>{m.v=0}].concat(run(6),[m=>{m.v=5}])},
+  {cap:'Now T4 also asks for R1. Still no deadlock: T2 can finish.', more:'One thread that waits for nothing is enough to start.', dt:900, do:[m=>{m.g=copy(G.several);m.ring=false;m.v=0}, m=>{m.g.edges.p=req('T4','R1');m.stuck=true;m.v=6}]},
+  {cap:'And T2 asks for R2. Now nobody can finish: <b class="kbad">deadlock</b>.', more:'All dots are held and all four threads wait. With several instances, count who can still finish.', do:[m=>{m.g.edges.q=req('T2','R2');m.ring=true;m.v=7}]},
+  {cap:'Back to the pool: every dot is held and everyone waits. <b class="kbad">Deadlock</b>, with one resource type.', more:'Each thread waits for a connection that only another waiting thread can give back.', do:[m=>{m.l='pool';m.g=copy(G.pool);m.v=8}]}
+], m=>{
+  const V=[null,['No cycle','no deadlock, always','ok'],['A cycle','one instance each: deadlock, always','bad'],['Three are stuck','two in the ring, one behind it','bad'],['A cycle','several instances: maybe a deadlock','lock'],['No deadlock','everyone finished','ok'],['Still fine','T2 waits for nothing','ok'],['Deadlock','nobody can finish','bad'],['Deadlock','3 threads, 3 connections, 2 each','bad']];
+  if(m.l==='pool') return [...gv(AT7,m.g,{...POOL,seg:poolSeg,stuck:true}), say('vd',60,200,440,170,'<span style="font-size:34px">'+V[8][0]+'</span>','<span style="font-size:21px">'+V[8][1]+'</span>','zbad'), legend('leg',640,548,['req','asg'])];
+  const v=gv(LAY[m.l],m.g,{ring:m.ring,stuck:m.stuck}); v.push(legend('leg',420,552,['req','asg']));
+  if(m.v){ const [t,s,c]=V[m.v]; v.push(box('vd',930,m.l==='none'?310:230,310,170,{title:'<span style="font-size:30px">'+t+'</span>',sub:'<span style="font-size:20px">'+s+'</span>',tone:c==='bad'?'zbad':c==='ok'?'zok':'lock'})); }
+  return v;
+});
+
+/* ======================================================================================
+   PART 3. PREVENTION
+   ====================================================================================== */
+const ST9={R1:[150,470,'low'],R2:[330,380,'low'],R3:[510,290,'low']};
+scene('Prevention: break one condition', ()=>({s:0,n:0,f:-1,g:null,t:0,two:false,up:0}), [
+  {cap:'Three answers: never let it happen, find it and repair it, or ignore it.', more:'Linux and Windows mostly leave it to the programmer: checking every lock all the time would cost too much.', dt:600, do:[m=>{m.n=1}, m=>{m.n=2}, m=>{m.n=3}]},
+  {cap:'<b class="kacc">Prevention</b>: make one of the four conditions impossible.', more:'We try them one by one, and look at the price of each.', do:[m=>{m.s=1}]},
+  {cap:'<b>Mutual exclusion</b>: share it if you can. Often you cannot.', more:'Many threads may read the same data without a lock. A mutex or a printer cannot be shared.', do:[m=>{m.f=0}]},
+  {cap:'<b>Hold and wait</b>: take everything at once, or nothing.', more:'The price: things are held long before they are used, and a thread that needs many may wait for ever.', dt:1000,
+   do:[m=>{m.f=1;m.g=copy({inst:{R1:1,R2:1},threads:['T0','T1'],edges:{a:req('T0','R1'),b:req('T0','R2')}})}, m=>{m.g.edges.a=asg('R1','T0');m.g.edges.b=asg('R2','T0')}, m=>{m.g.edges.c=req('T1','R1');m.g.edges.d=req('T1','R2')}]},
+  {cap:'<b>No preemption</b>: if the next one is busy, let go of what you hold and try again.', more:'Works for things that are easy to save and restore, such as CPU time or memory. Poor for a half-finished update.', dt:1100,
+   do:[m=>{m.f=2;m.t=0;m.g=copy({inst:{R1:1,R2:1},threads:['T0','T1'],edges:{a:asg('R1','T0'),b:asg('R2','T1'),c:req('T1','R1')}})}, m=>{m.t=1}, m=>{m.t=2;delete m.g.edges.a}, m=>{m.g.edges.c=asg('R1','T1');m.t=3}]},
+  {cap:'<b>Circular wait</b>: number the resources, and take them in <b class="kok">increasing order</b>.', more:'Need several of one type? Ask for them all in one request, as the pool should: take(2), not take() twice.', dt:900,
+   do:[m=>{m.f=3;m.g=copy({inst:{R1:1,R2:1,R3:1},threads:['T0'],edges:{}});m.t=0}, m=>{m.g.edges.a=asg('R1','T0');m.t=1}, m=>{m.g.edges.b=asg('R2','T0');m.t=2}, m=>{m.g.edges.c=asg('R3','T0');m.t=3}, m=>{m.two=true}]},
+  {cap:'Why it works: every wait goes <b class="kok">up</b>. A ring would have to come back down.', more:'A thread that holds number 3 may wait only for 4 or higher. No chain of such waits can return to its start.', dt:700, do:[m=>{m.f=4;m.up=1}, m=>{m.up=2}, m=>{m.up=3}, m=>{m.up=4}]}
+], m=>{
+  if(m.s===0){ const L=[['Never let it happen','<b>prevention</b>: break a condition<br><b>avoidance</b>: refuse a risky request','hot'],['Find it and repair it','<b>detection</b>, then <b>recovery</b>','hot'],['Ignore it','rare, and cheap to restart?<br>Then this is a real choice','plain']];
+    return L.slice(0,m.n).map(([t,s,c],i)=>box('an'+i,50+i*400,170,380,230,{title:'<span style="font-size:28px">'+t+'</span>',sub:'<span style="font-size:21px;line-height:1.5">'+s+'</span>',tone:c})); }
+  const F=['Mutual exclusion','Hold and wait','No preemption','Circular wait'], fi=m.f===4?3:m.f;
+  if(m.f<0) return F.map((t,i)=>box('cd'+i,90+i*285,250,245,100,{title:t,fs:23,tone:'plain'})).concat([1,2,3].map(i=>arr('fc'+i,[[90+i*285-38,300],[90+i*285-4,300]],{c:'bad',head:false,wd:8})), [txt('ft',90,180,1100,'Deadlock needs the whole chain.',{size:26,align:'center',color:'bad',weight:700}), txt('fu',90,390,1100,'Break one link, and it can never happen.',{size:26,align:'center',color:'ok',weight:700})]);
+  const v=F.map((t,i)=>box('cd'+i,40+i*303,62,290,52,{title:t,fs:20,tone:i===fi?'hot':'plain'}));
+  if(m.f===0){ const H=(x,name,s,k)=>{ v.push(box('m'+k,x-150,170,300,90,{title:name,sub:s,tone:k==='a'?'ok':'lock'})); [0,1,2].forEach(i=>{ const tx=x-150+i*150, on=k==='a'||i===0; v.push(circ(k+i,tx,440,TR,'T'+i,{fs:28,tone:on?'ok':'bad',sub:k==='a'?'reads':on?'has it':'waits'}), arr('l'+k+i,[[tx+(x-tx)*.1,390],[x+(tx-x)*.55,268]],{c:on?'ok':'bad',dash:on?0:1})); }); };
+    H(320,'Settings file','read only: everybody at once','a'); H(960,'Mutex lock','one holder: that is its job','b'); v.push(txt('tm1',170,515,300,'nobody waits',{align:'center',color:'ok',weight:700}), txt('tm2',810,515,300,'cannot be shared',{align:'center',color:'bad',weight:700})); return v; }
+  if(m.f===1) return v.concat(gv({T0:[130,340],R1:[400,230],R2:[400,450,'low'],T1:[670,340]},m.g,{}), [say('pr',820,190,410,140,'What you gain','<span style="font-size:20px">A thread that waits holds nothing, so nobody waits for it.</span>','ok'), say('pc',820,350,410,170,'The price','<span style="font-size:20px">Things sit unused for a long time. A thread that needs many popular things may starve.</span>','lock')]);
+  if(m.f===2) return v.concat([code('tc',40,190,430,['lock(R1);','if (!trylock(R2)) {','  unlock(R1);','  wait a little;','  start again;','}'],{cur:[0,1,2,3][m.t]})], gv({T0:[600,220],R2:[900,220],T1:[900,470],R1:[600,470,'low']},m.g,{hot:m.t===1?'R2':null}), [m.t===1?pill('bz',662,199,'✗ R2 is busy',{tone:'bad'}):null], [say('gf',1010,200,230,130,'Good for','<span style="font-size:19px">CPU time, memory pages</span>','ok'), say('pf',1010,350,230,150,'Poor for','<span style="font-size:19px">a printer, a half-finished update</span>','bad')]);
+  if(m.f===3){ v.push(...gv({...ST9,T0:[[150,330],[150,330],[330,240],[330,170]][m.t]},m.g,{label:{R1:'1',R2:'2',R3:'3'}}), txt('up',60,540,560,'1, then 2, then 3: always up',{color:'ok',weight:700}));
+    if(m.two) v.push(code('p1',700,170,530,['a = pool.take();','b = pool.take();'],{head:'one type, two requests: can deadlock',mark:['bad','bad']}), code('p2',700,330,530,['a, b = pool.take(2);'],{head:'one request for both',mark:['ok']}), pill('p3',760,450,'✓ all or nothing, for one type',{tone:'ok'}));
+    return v; }
+  const X=i=>140+i*230, Y=i=>490-i*70; for(let i=0;i<5;i++) v.push(circ('nn'+i,X(i),Y(i),36,''+(i+1),{fs:30,tone:'hot'}));
+  const U=[[0,2],[2,3],[3,4]]; U.slice(0,m.up).forEach(([a,b],i)=>{ const dx=X(b)-X(a), dy=Y(b)-Y(a), L=Math.hypot(dx,dy), o=a===0?-1:0; v.push(arr('u'+i,o?[[X(a)+8,Y(a)-42],[X(a)+60,Y(b)-14],[X(b)-46,Y(b)-14]]:[[X(a)+dx/L*42,Y(a)+dy/L*42],[X(b)-dx/L*44,Y(b)-dy/L*44]],{c:'ok'})); });
+  v.push(txt('uh',120,150,560,'holds 1, waits for 3; the next holds 3, waits for 4 …',{size:21,color:'ok',weight:700}));
+  if(m.up>=4) v.push(arr('dn',[[X(4),Y(4)+42],[X(4),545],[X(0)+46,545],[X(0)+14,Y(0)+40]],{c:'bad',dash:1}), pill('dx',520,500,'✗ down again: not allowed',{tone:'bad'}));
+  return v;
+});
+
+/* ======================================================================================
+   PART 4. AVOIDANCE
+   ====================================================================================== */
+const sumOf=a=>a.reduce((x,y)=>x+y,0);
+const barsInit=()=>({max:UNITS.max.slice(),hold:UNITS.hold.slice(),fin:[],s:0,q:false,v:0,run:null});
+const freeU=m=>UNITS.total-sumOf(m.hold);
+const take=(i,n)=>m=>{ if(n>freeU(m)) throw new Error('not enough free'); m.hold[i]+=n; m.run=i; };
+const give=i=>m=>{ m.hold[i]=0; m.fin.push(i); m.run=null; };
+const all=i=>m=>take(i,m.max[i]-m.hold[i])(m);
+const barsView=(m,o={})=>{ const v=[], f=freeU(m), nm=o.nm||['T0','T1','T2'], u=o.u||(n=>n), q=m.q&&m.run===null;   // while one is running, nothing is compared
+  [0,1,2].forEach(i=>{ const y=118+i*92, done=m.fin.includes(i), need=m.max[i]-m.hold[i];
+    v.push(bar('ba'+i,50,y,nm[i],done?0:m.max[i],m.hold[i],{tone:done?'done':'plain'}));
+    v.push(txt('bt'+i,420,y+8,330,done?'finished, gave everything back':'holds '+u(m.hold[i])+' of at most '+u(m.max[i]),{size:19,color:done?'muted':'ink',weight:600}));
+    if(!done) v.push(txt('bn'+i,420,y+33,330,m.run===i?'has what it needs: running':need?'may still ask for '+u(need)+(q?(need<=f?'  ✓ fits':'  ✗ does not fit'):''):'has its maximum',{size:19,color:q&&need?(need<=f?'ok':'bad'):'muted',weight:q?700:500})); });
+  v.push(box('fl',44,404,700,3,{tone:'rail'}), bar('fr',50,420,o.freeName||'free',f,0,{free:true}), txt('ft',480,436,270,u(f)+' free',{size:22,weight:800,color:'lock'}));
+  return v; };
+const seqSlots=(ids,x,y,w,hh,fmt)=>ids.map((i,n)=>box('sq'+n,x+n*(w+14),y,w,hh,i==null?{tone:'ghost'}:{title:NAMES[i],sub:fmt?fmt(i,n):'',tone:'ok',fs:24}));
+scene('Safe and unsafe states', barsInit, [
+  {cap:'<b class="kacc">Avoidance</b>: every thread says in advance the most it will ever need.', more:'10 units of one resource. Filled: held now. Striped: may still be asked for. The system decides each time.', do:[m=>{}]},
+  {cap:'<b class="kok">Safe</b>: there is an order in which everyone can finish, even in the worst case.', more:'The worst case: every thread asks for its maximum. Who can finish with the 2 free units?', do:[m=>{m.s=1;m.q=true}]},
+  {cap:'T1 first: it fits, it finishes, and it gives everything back. Then T0, then T2.', more:'Free units: 2, then 4, then 8, then 10. The order T1, T0, T2 is a safe sequence.', dt:800, do:[all(1),give(1),all(0),give(0),all(2),give(2),m=>{m.v=1}]},
+  {cap:'Give T2 one more unit. Now nobody\'s maximum fits: <b class="kbad">unsafe</b>.', more:'One unit is free. T0 may ask for 4, T1 for 2 and T2 for 4. Nobody is sure to finish.', dt:900, do:[m=>{Object.assign(m,barsInit(),{s:1,q:true})}, m=>{take(2,1)(m);m.run=null}, m=>{m.v=2}]},
+  {cap:'Unsafe is not a deadlock. With luck, everyone still finishes.', more:'T1 stops early and asks for nothing. T0 asks for 3, not 4. Then T2 gets its 4.', dt:900, do:[m=>{m.v=0}, give(1), take(0,3), give(0), all(2), give(2), m=>{m.v=3}]},
+  {cap:'But if all three ask for their maximum, all are stuck. Avoidance <b class="kacc">never takes that risk</b>.', more:'Every deadlock is an unsafe state. So a system that stays in safe states can never deadlock.', do:[m=>{Object.assign(m,barsInit(),{s:2,q:true});m.hold[2]++;m.v=4}]}
+], m=>{
+  const v=barsView(m); if(m.s===0) v.push(...miniMap(2), say('df',800,140,430,230,'The promise','<span style="font-size:21px;line-height:1.5">T0: “never more than 8.”<br>T1: “never more than 4.”<br>T2: “never more than 7.”</span>','hot'));
+  if(m.s===1){ const seq=m.fin.concat([null,null,null]).slice(0,3);
+    v.push(txt('sl',800,110,430,'Order in which they finish',{size:20,color:'muted',weight:700}), ...seqSlots(seq,800,144,132,84));
+    const T=[null,['Safe','T1, T0, T2 is a safe sequence','ok'],['Unsafe','no thread is sure to finish','bad'],['Lucky','everyone finished, but nobody could promise it','lock']][m.v];
+    if(T) v.push(say('vd',800,270,430,130,'<span style="font-size:30px">'+T[0]+'</span>','<span style="font-size:20px">'+T[1]+'</span>',T[2])); }
+  if(m.s===2) v.push(box('rs',800,110,430,170,{title:'Safe',sub:'<span style="font-size:20px">deadlock is impossible</span>',tone:'ok'}), box('ru',800,292,430,250,{title:'Unsafe',sub:'<span style="font-size:20px">deadlock is possible</span>',tone:'lock',top:1}), box('rd',880,392,270,120,{title:'Deadlock',sub:'<span style="font-size:18px">some of the unsafe states</span>',tone:'bad'}));
+  return v;
+});
+
+const AT11={T0:[380,150],R1:[140,310,'low'],R2:[620,310],T1:[380,470],T2:[860,310]};
+scene('One instance each: claim edges', ()=>({g:copy(G.claims),ring:false,hot:null,v:0}), [
+  {cap:'A <b>claim edge</b>, dotted: “I may ask for this later.”', more:'When every type has one instance, the graph itself can tell us what is safe.', do:[m=>{}]},
+  {cap:'T1 asks for R2. It is free. Should we grant it?', more:'The easy answer is yes. Look one step ahead first.', do:[m=>{m.hot='R2';m.v=1}]},
+  {cap:'Pretend we do: the edge turns round. Now there is a <b class="kbad">ring</b>.', more:'T1 → R1 → T0 → R2 → T1. Two of its edges are only claims, but both threads are allowed to ask.', dt:1200, do:[m=>{m.hot=null;m.g.edges.k=asg('R2','T1')}, m=>{m.ring=true;m.v=2}]},
+  {cap:'So T1 waits, although R2 is free.', more:'The edge goes back. When T0 has finished, T1 can have both.', do:[m=>{m.ring=false;m.g.edges.k=req('T1','R2');m.v=3}]},
+  {cap:'T2 asks for R2 instead: no ring, so it is <b class="kok">granted</b>.', more:'T2 has no other claim. Nobody can ever wait in a ring through T2.', dt:1100, do:[m=>{m.g.edges.k=claim('T1','R2');m.g.edges.l=req('T2','R2');m.v=0}, m=>{m.g.edges.l=asg('R2','T2');m.ring=true;m.v=4}]}
+], m=>{
+  const v=gv(AT11,m.g,{ring:m.ring,hot:m.hot}); v.push(legend('leg',330,552,['asg','claim','req']));
+  const V=[null,['T1 wants R2','R2 is free','hot'],['A ring','this state is unsafe','zbad'],['T1 waits','R2 stays free for now','lock'],['Granted','no ring, so it is safe','ok']][m.v];
+  if(V) v.push(box('vd',950,120,290,130,{title:'<span style="font-size:28px">'+V[0]+'</span>',sub:'<span style="font-size:20px">'+V[1]+'</span>',tone:V[2]}));
+  return v;
+});
+
+const NEED=DL.needOf(BANK), AVAIL=DL.availOf(BANK.total,BANK.alloc);
+const TX=[40,320,600], TY=62, RX=880, RW=360;
+const heldDots=n=>Array.from({length:n},(_,i)=>i);
+const resRow=(tot,rows)=>COLS.map((c,j)=>res('rb'+c,RX+RW/2,112+j*98,c+': '+tot[j]+' instances',tot[j],heldDots(sumOf(rows.map(r=>r?r[j]:0))),{wide:RW,tall:84,gap:34}));
+scene("The banker's tables", ()=>({a:0,x:0,n:0,av:false,eq:null}), [
+  {cap:'Several instances: a graph is not enough, so we <b class="kacc">count</b>.', more:'Five threads and three resource types, A, B and C, with 9, 6 and 8 instances.', do:[m=>{}]},
+  {cap:'<b class="kacc">Allocation</b>: what each thread holds now.', more:'Read a row: T0 holds 1 of A, 0 of B and 2 of C. The dots on the right fill up.', dt:450, do:[1,2,3,4,5].map(n=>m=>{m.a=n})},
+  {cap:'<b class="kacc">Max</b>: the most each thread will ever need.', more:'The thread promises this when it starts. It may never go over it.', dt:350, do:[1,2,3,4,5].map(n=>m=>{m.x=n})},
+  {cap:'<b class="kacc">Need = Max − Allocation</b>: what each thread may still ask for.', more:'Row by row and column by column. T0 may still ask for 5 of A, 3 of B and 1 of C.', dt:700, do:[m=>{m.n=1;m.eq='need'}].concat([2,3,4,5].map(n=>m=>{m.n=n}))},
+  {cap:'<b class="kacc">Available</b> = everything − what is held.', more:'Add up each column of Allocation, and take it away from the total.', dt:900, do:[m=>{m.eq='av'}, m=>{m.av=true}]}
+], m=>{
+  const part=(rows,n)=>rows.map((r,i)=>i<n?r:null), v=resRow(BANK.total,part(BANK.alloc,m.a));
+  if(!m.a) NAMES.forEach((t,i)=>v.push(circ(t,120+i*160,220,TR+6,t,{fs:30,tone:'pa'})));
+  if(m.a) v.push(mat('mA',TX[0],TY,'Allocation',COLS,NAMES,part(BANK.alloc,m.a),{rt:m.eq==='need'&&m.n===1?{0:'hot'}:{}}));
+  if(m.x) v.push(mat('mX',TX[1],TY,'Max',COLS,NAMES,part(BANK.max,m.x),{rt:m.eq==='need'&&m.n===1?{0:'hot'}:{}}));
+  if(m.n) v.push(mat('mN',TX[2],TY,'Need',COLS,NAMES,part(NEED,m.n),{rt:m.eq==='need'&&m.n===1?{0:'ok'}:{}}));
+  const held=DL.sub(BANK.total,AVAIL);
+  if(m.eq==='need') v.push(txt('eq',40,400,810,'T0:  '+tup(BANK.max[0])+' − '+tup(BANK.alloc[0])+' = <b style="color:var(--ok)">'+tup(NEED[0])+'</b>',{size:30,weight:600}));
+  if(m.eq==='av') v.push(txt('eq2',40,400,810,'Total '+tup(BANK.total)+' − held '+tup(held)+' = <b style="color:var(--ok)">'+tup(AVAIL)+'</b>',{size:30,weight:600}));
+  if(m.av) v.push(vec('av',RX,400,RW,'Available',AVAIL,{cols:COLS,tone:'ok'}));
+  return v;
+});
+
+/* One run of the safety check: try a row (compare, column by column), then let it finish. Shared by chapters 13 to 15. */
+const chk=(alloc,want,work)=>({alloc,want,work,first:work,done:[],works:[],cur:null,msg:''});
+const tryRow=i=>m=>{ const c=m.c; c.cur=i; const ok=DL.le(c.want[i],c.work), j=c.want[i].findIndex((q,k)=>q>c.work[k]);
+  c.msg=NAMES[i]+':  '+tup(c.want[i])+' ≤ '+tup(c.work)+' ?  '+(ok?'<b style="color:var(--ok)">✓ yes, in every column</b>':'<b style="color:var(--bad)">✗ no: '+COLS[j]+' needs '+c.want[i][j]+', Work has '+c.work[j]+'</b>'); };
+const finRow=i=>m=>{ const c=m.c; if(!DL.le(c.want[i],c.work)) throw new Error(NAMES[i]+' does not fit'); c.cur=null; c.done.push(i); c.work=DL.add(c.work,c.alloc[i]); c.works.push(c.work);
+  c.msg=NAMES[i]+' finishes and gives back '+tup(c.alloc[i]); };
+const marks=c=>{ const rt={}, ct={}, mk={}; c.done.forEach(i=>{rt[i]='done';mk[i]='✓'}); (c.bad||[]).forEach(i=>{rt[i]='bad';mk[i]='✗'});
+  if(c.cur!=null){ rt[c.cur]='hot'; c.want[c.cur].forEach((q,j)=>ct[c.cur+','+j]=q<=c.work[j]?'ok':'bad'); } return {rt,ct,mk}; };
+const seqRow=(c,y=470,hh=88)=>seqSlots(c.done.concat(Array(5).fill(null)).slice(0,5),40,y,154,hh,(i,n)=>'<span style="font:600 16px var(--mono)">Work '+c.works[n].join(' ')+'</span>');
+const ALGO=['Work = Available','find a row with Need ≤ Work','it finishes: Work += Allocation','again, until no row fits'];
+
+scene('The safety check', ()=>({c:chk(BANK.alloc,NEED,AVAIL),line:-1,v:null}), [
+  {cap:'Start with Work = Available. Find a thread whose Need fits in Work, <b class="kacc">in every column</b>.', more:'Work is what we could hand out. If the Need fits, that thread is sure to finish.', dt:900, do:[m=>{m.line=0}, m=>{m.line=1}]},
+  {cap:'T0 does not fit. T1 does: it finishes and gives everything back.', more:'We only pretend. This is a check of what could happen, not what will happen.', dt:1300, do:[tryRow(0),tryRow(1),m=>{m.line=2;finRow(1)(m)}]},
+  {cap:'T2 misses by one C. T3 fits.', more:'One column that is too big is enough to say no.', dt:1300, do:[m=>{m.line=1;tryRow(2)(m)},tryRow(3),m=>{m.line=2;finRow(3)(m)}]},
+  {cap:'More came back, so now T2 fits.', more:'Work only grows. A thread that did not fit before may fit later.', dt:1300, do:[m=>{m.line=1;tryRow(2)(m)},m=>{m.line=2;finRow(2)(m)}]},
+  {cap:'T4 and T0 both fit now. We take T4 first, then T0.', more:'Any row that fits is a good choice: it only gives back more.', dt:1100, do:[m=>{m.line=1;tryRow(4)(m)},m=>{m.line=2;finRow(4)(m)},m=>{m.line=1;tryRow(0)(m)},m=>{m.line=2;finRow(0)(m)}]},
+  {cap:'Everyone finished: the state is <b class="kok">safe</b>.', more:'T1, T3, T2, T4, T0 is a safe sequence. Work is back to the total (9, 6, 8), which is a good way to check your sums.', do:[m=>{m.line=3;m.c.msg='Work = '+tup(m.c.work)+', the total';m.v='safe'}]},
+  {cap:'T0 before T4 is just as good. One safe sequence is enough.', more:'This state has '+DL.countSafe(AVAIL,NEED,BANK.alloc)+' safe sequences. Your answer may differ from your neighbour\'s, and both may be right.', dt:900,
+   do:[m=>{ m.c=chk(BANK.alloc,NEED,AVAIL); ORDER.bank2.forEach(i=>finRow(i)(m)); m.c.msg='T1, T3, T2, <b>T0, T4</b>: also safe'; }]}
+], m=>{
+  const c=m.c, k=marks(c);
+  const v=[mat('mA',TX[0],TY,'Allocation',COLS,NAMES,BANK.alloc,{rt:{...k.rt}}), mat('mX',TX[1],TY,'Max',COLS,NAMES,BANK.max,{dim:true}), mat('mN',TX[2],TY,'Need',COLS,NAMES,NEED,k),
+    vec('wk',RX,90,RW,'Work',c.work,{cols:COLS,tone:'hot'}), code('al',RX,190,RW,ALGO,{sm:1,cur:m.line}),
+    txt('ms',40,376,1190,c.msg,{size:25,weight:600}), txt('sl',40,436,500,'Order in which they finish',{size:19,color:'muted',weight:700}), ...seqRow(c)];
+  if(m.v) v.push(box('vd',RX,470,RW,88,{title:'<span style="font-size:32px">✓ Safe</span>',tone:'ok'}));
+  return v;
+});
+
+const GATE=['Within its Need?','Available now?','Still safe after?'];
+const reqInit=()=>({c:chk(BANK.alloc,NEED,AVAIL),i:null,q:null,g:[0,0,0],av:AVAIL,pre:false,s:0,v:null,n:0});
+const askFor=([i,q])=>m=>{ Object.assign(m,reqInit(),{i,q}); };
+const gate=k=>m=>{ const p=DL.pretend(BANK,m.i,m.q); m.g[k]=k===0?(DL.le(m.q,NEED[m.i])?1:-1):k===1?(DL.le(m.q,AVAIL)?1:-1):(p.ok?1:-1); };
+const pre=m=>{ const p=DL.pretend(BANK,m.i,m.q); m.pre=true; m.av=p.avail; m.c=chk(p.alloc,p.need,p.avail); };
+scene('Should we grant this request?', reqInit, [
+  {cap:'Three questions before any request is granted.', more:'No to the first: an error, because it asked for more than it promised. No to the others: wait.', dt:600, do:[m=>{m.n=1},m=>{m.n=2},m=>{m.n=3}]},
+  {cap:'T3 asks for (1, 0, 1). It is within its Need and Available, so <b class="kacc">pretend</b> to grant it.', more:'Available goes down, Allocation goes up and Need goes down, all by the request.', dt:1100, do:[m=>{askFor(ASK.yes)(m);m.n=3},gate(0),gate(1),pre]},
+  {cap:'Run the safety check on the pretend state: everyone can finish. <b class="kok">Granted.</b>', more:'T1, T3, T2, T4, T0 still works, so the pretend state becomes the real one.', dt:800, do:ORDER.bank.map(finRow).concat([m=>{gate(2)(m);m.c.msg='';m.v='yes'}])},
+  {cap:'Back to the start. T4 asks for (2, 1, 2). That is free too. Your guess?', more:'Within its Need (3, 1, 2), and exactly within Available (2, 2, 2). Vote before you go on.', dt:900, do:[m=>{askFor(ASK.no)(m);m.n=3},gate(0),gate(1)]},
+  {cap:'Pretend: only one B is left, and nobody fits, not even T4. <b class="kbad">T4 waits.</b>', more:'T4 itself still needs one more A. The pretend state is thrown away and the tables go back.', dt:850, do:[pre].concat([0,1,2,3,4].map(i=>m=>{tryRow(i)(m)}), [m=>{m.c.cur=null;m.c.bad=[0,1,2,3,4];m.c.msg='No row fits in '+tup(m.c.work);gate(2)(m)}, m=>{m.pre=false;m.av=AVAIL;m.c=chk(BANK.alloc,NEED,AVAIL);m.v='no'}])},
+  {cap:'The units were free, and the answer was still “not now”. That is <b class="kacc">avoidance</b>.', more:'A little waiting now, instead of a deadlock later. The price: free resources sit unused.', do:[m=>{m.s=1}]}
+], m=>{
+  if(m.s===1) return [box('b1',60,130,360,250,{title:'Now',sub:'<span style="font-size:22px;line-height:1.6">Available '+tup(AVAIL)+'<br>T4 asks for '+tup(ASK.no[1])+'<br><b style="color:var(--ok)">everyone can still finish</b></span>',tone:'ok'}),
+    arr('b2',[[430,255],[506,255]],{c:'bad',dash:1}), box('b3',515,130,360,250,{title:'If we said yes',sub:'<span style="font-size:22px;line-height:1.6">Available '+tup(DL.pretend(BANK,...ASK.no).avail)+'<br>no thread is sure to finish<br><b>unsafe</b></span>',tone:'zbad'}),
+    box('b4',930,130,300,250,{title:'<span style="font-size:32px">Not now</span>',sub:'<span style="font-size:22px;line-height:1.5">T4 waits until others have given something back</span>',tone:'hot'}), pill('b5',330,450,'never enter a state you may not get out of')];
+  const c=m.c, k=marks(c), v=[mat('mA',TX[0],TY,'Allocation',COLS,NAMES,c.alloc,{rt:m.i!=null&&!c.done.length?{[m.i]:'hot'}:k.rt,ghost:m.pre}), mat('mX',TX[1],TY,'Max',COLS,NAMES,BANK.max,{dim:true}),
+    mat('mN',TX[2],TY,'Need',COLS,NAMES,c.want,{...k,rt:m.i!=null&&c.cur==null&&!c.done.length&&!c.bad?{[m.i]:'hot'}:k.rt,ghost:m.pre})];
+  if(m.i!=null) v.push(vec('rq',RX,90,RW,NAMES[m.i]+' asks for',m.q,{cols:COLS,tone:'pb'}));
+  v.push(vec('av',RX,182,RW,'Available',m.av,{cols:COLS,tone:m.pre?'hot':'plain',sub:m.pre?'pretend':''}));
+  if(m.pre&&c.done.length) v.push(vec('wk',RX,274,RW,'Work',c.work,{cols:COLS})); else if(c.msg) v.push(txt('ms',RX,280,RW,c.msg.replace(':  ',':<br>').replace('?  ','?<br>'),{size:19,weight:600}));
+  GATE.slice(0,m.n).forEach((t,i)=>v.push(box('g'+i,TX[i],374,250,78,{title:(i+1)+'. '+t,fs:21,sub:m.g[i]?'<b style="font-size:19px;color:var(--'+(m.g[i]>0?'ok':'bad')+')">'+(m.g[i]>0?'✓ yes':'✗ no')+'</b>':'',tone:m.g[i]>0?'ok':m.g[i]<0?'zbad':'plain'})));
+  if(c.done.length) v.push(...seqRow(c,476,84));
+  if(m.v) v.push(box('vd',RX,m.v==='yes'?374:374,RW,78,{title:'<span style="font-size:30px">'+(m.v==='yes'?'✓ Granted':'T4 waits')+'</span>',tone:m.v==='yes'?'ok':'bad'}));
+  return v;
+});
+
+/* ======================================================================================
+   PART 5. DETECTION AND RECOVERY
+   ====================================================================================== */
+const DETAV=DL.availOf(DET.total,DET.alloc), ASK2=DET.req.map((r,i)=>i===2?[0,0,1]:r), STUCK=DL.scan(DETAV,ASK2,DET.alloc).left;
+const WF={T0:[400,180],T1:[720,440],T2:[150,440]};
+scene('Detection: find the deadlock', ()=>({s:0,g:copy(G.single),wf:false,ring:false,c:null,want:'Need',v:null}), [
+  {cap:'No promises and no refusals: let it happen, then <b class="kacc">look for it</b>.', more:'Every request is granted when something is free. From time to time we check if somebody is stuck.', do:[m=>{}]},
+  {cap:'One instance each: remove the boxes, and keep only <b>who waits for whom</b>.', more:'This is the wait-for graph. T0 waits for T1, because T1 holds R2.', dt:1300, do:[m=>{m.s=1}, m=>{m.wf=true}]},
+  {cap:'A ring in the <b class="kacc">wait-for graph</b> is a <b class="kbad">deadlock</b>.', more:'Finding a ring takes about n² steps for n threads. T2 is behind the ring, so it is stuck too.', do:[m=>{m.ring=true}]},
+  {cap:'Several instances: the banker\'s check again, with <b class="kacc">one word changed</b>.', more:'Not what a thread may still ask for some day, but what it is asking for now.', dt:1200, do:[m=>{m.s=2;m.c=chk(DET.alloc,DET.req,DETAV)}, m=>{m.want='Request'}]},
+  {cap:'Nothing is free, but T0 and T2 ask for nothing. They finish, and everyone follows.', more:'T0, T2, T1, T3, T4. Nobody is left over, so there is no deadlock.', dt:900, do:ORDER.detect.map(finRow).concat([m=>{m.v='ok'}])},
+  {cap:'Now T2 asks for one more C. Only T0 can finish: the other four are <b class="kbad">deadlocked</b>.', more:'After T0, Work is (0, 1, 0). T1, T2, T3 and T4 all ask for an A or a C.', dt:1000,
+   do:[m=>{m.c=chk(DET.alloc,ASK2,DETAV);m.c.chg=true;m.v=null}, finRow(0), tryRow(1), tryRow(2), tryRow(3), tryRow(4), m=>{m.c.cur=null;m.c.bad=STUCK;m.c.msg='Left over: '+names(STUCK);m.v='dead'}]},
+  {cap:'How often should we look? A choice between <b>cost</b> and <b>delay</b>.', more:'Until the deadlock is found, everything the threads hold is lost to the others, and more threads may join the queue.', dt:600, do:[m=>{m.s=3;m.n=1},m=>{m.n=2},m=>{m.n=3}]}
+], m=>{
+  if(m.s===0) return mapView(3);
+  if(m.s===1){ if(!m.wf) return gv(LAY.single,m.g,{}).concat([legend('leg',420,552,['req','asg'])]);
+    const holder=r=>Object.values(m.g.edges).find(e=>e.kind==='asg'&&e.r===r).t, v=m.g.threads.map(t=>circ(t,WF[t][0],WF[t][1],TR+6,t,{fs:30,tone:m.ring?'bad':'pa'}));
+    for(const [k,e] of Object.entries(m.g.edges)) if(e.kind==='req'){ const a=WF[e.t], b=WF[holder(e.r)], L=Math.hypot(b[0]-a[0],b[1]-a[1]), ux=(b[0]-a[0])/L, uy=(b[1]-a[1])/L, o=e.t==='T2'?0:16;
+      v.push(edge('e-'+k,[a[0]+ux*52-uy*o,a[1]+uy*52+ux*o],[b[0]-ux*58-uy*o,b[1]-uy*58+ux*o],'req',{c:m.ring&&DL.ring(m.g.edges).includes(k)?'bad':undefined})); }
+    v.push(say('wf',840,170,390,200,m.ring?'T0 ⇄ T1: deadlock':'T0 → T1','<span style="font-size:21px;line-height:1.5">'+(m.ring?'and T2 waits behind them':'“T0 waits for something that T1 holds”')+'</span>',m.ring?'zbad':'hot')); return v; }
+  if(m.s===3){ const L=[['On every wait','We find it at once, and we know who closed the ring. Expensive: a check for each wait.','hot'],['After a short wait','Most waits end by themselves. Check only the long ones.','ok'],['Now and then','For example every few minutes, or when the CPU is idle. Cheap, but the threads stay stuck until then.','hot']];
+    return L.slice(0,m.n).map(([t,s,c],i)=>box('of'+i,50+i*400,150,380,250,{title:'<span style="font-size:28px">'+t+'</span>',sub:'<span style="font-size:21px;line-height:1.45">'+s+'</span>',tone:c})).concat([arr('ax',[[70,470],[1210,470]],{c:'muted'}), txt('a1',70,490,400,'costs more, found sooner',{color:'muted',size:20}), txt('a2',810,490,400,'costs less, found later',{color:'muted',size:20,align:'right'})]); }
+  const c=m.c, k=marks(c), det=m.want==='Request';
+  const v=[mat('mA',TX[0],TY,'Allocation',COLS,NAMES,c.alloc,{rt:{...k.rt}}), mat('mN',TX[1],TY,det?'Request':'Need ?',COLS,NAMES,det?c.want:c.want.map(()=>null),{...k,ct:c.chg&&c.cur==null&&!c.done.length?{'2,2':'bad'}:k.ct}),
+    vec('wk',620,90,300,'Work',c.work,{cols:COLS,tone:'hot'}),
+    say('r1',620,190,610,74,"The banker's check",'<span style="font-size:20px">Need ≤ Work: what it <b>may still</b> ask for</span>',det?'done':'plain'), say('r2',620,276,610,74,'The detection check','<span style="font-size:20px">Request ≤ Work: what it asks for <b>now</b></span>',det?'hot':'plain'),
+    txt('ms',40,376,1190,c.msg,{size:25,weight:600}), txt('sl',40,436,500,'Order in which they finish',{size:19,color:'muted',weight:700}), ...seqRow(c)];
+  if(m.v) v.push(box('vd',RX,470,RW,88,m.v==='ok'?{title:'<span style="font-size:28px">✓ No deadlock</span>',tone:'ok'}:{title:'<span style="font-size:28px">'+STUCK.length+' threads deadlocked</span>',tone:'bad'}));
+  return v;
+});
+
+/* end one stuck thread: what it held comes back, and it no longer asks */
+const without=v=>{ const o=NAMES.map((_,i)=>i).filter(i=>i!==v), r=DL.scan(DL.add(DETAV,DET.alloc[v]),o.map(i=>ASK2[i]),o.map(i=>DET.alloc[i])); return {fin:r.order.map(i=>o[i]),left:r.left.map(i=>o[i])}; };
+const MIN=[0,40,55,30,5], HELD=DET.alloc.map(sumOf);
+const VICTIM=STUCK.slice().sort((a,b)=>HELD[a]-HELD[b]||MIN[a]-MIN[b])[0];
+scene('Recovery: repair it', ()=>({s:0,n:0,t:-1,k:0}), [
+  {cap:'Somebody has to give way. First idea: <b class="kbad">end threads</b>.', more:'All of them: simple, but all their work is lost. One at a time: we must check again after each.', dt:700, do:[m=>{m.n=1},m=>{m.n=2}]},
+  {cap:'Here, ending <b>any one</b> of the four frees all the others.', more:'What the ended thread held goes back to Work, and the check runs to the end.', dt:900, do:STUCK.map((q,i)=>m=>{m.s=1;m.t=i})},
+  {cap:'So choose the <b class="kok">cheapest</b> one, the victim.', more:'Least work lost, fewest things held, easiest to start again, lowest priority. The minutes are an example.', dt:700, do:[m=>{m.s=2;m.n=1},m=>{m.n=2}]},
+  {cap:'Or take a resource away, and <b class="kacc">roll the victim back</b> to an earlier safe point.', more:'This needs saved states. Databases have them: a transaction can always be undone.', dt:1100, do:[m=>{m.s=3;m.n=1},m=>{m.n=2},m=>{m.n=3}]},
+  {cap:'Do not always choose the same victim, or it <b class="kbad">starves</b>.', more:'Count how often a thread was rolled back, and make that part of its price.', dt:700, do:[m=>{m.s=4;m.n=1},m=>{m.n=2},m=>{m.n=3},m=>{m.n=4}]}
+], m=>{
+  if(m.s<=2){ const rt={0:'done'}, mk={0:'✓'}; STUCK.forEach(i=>{rt[i]='bad';mk[i]='✗'}); if(m.s===1){ const e=STUCK[m.t]; NAMES.forEach((_,i)=>{rt[i]='ok';mk[i]='✓'}); rt[e]='done'; mk[e]='ended'; } if(m.s===2&&m.n===2){ rt[VICTIM]='hot'; }
+    const v=[mat('mA',40,TY,'Allocation',COLS,NAMES,DET.alloc,{rt,mk,nw:110}), mat('mN',360,TY,'Request',COLS,NAMES,ASK2,{rt})];
+    if(m.s===0){ const L=[['End all of them','sure, but all their work is lost'],['End one at a time','check again after each; stop when nobody is stuck']]; L.slice(0,m.n).forEach(([t,s],i)=>v.push(say('en'+i,680,92+i*150,550,120,'<span style="font-size:27px">'+t+'</span>','<span style="font-size:21px">'+s+'</span>',i?'hot':'plain'))); }
+    if(m.s===1) STUCK.slice(0,m.t+1).forEach((q,i)=>{ const r=without(q); v.push(box('tr'+i,680,82+i*92,550,78,{title:'End '+NAMES[q]+': '+(r.left.length?names(r.left)+' still stuck':'nobody is stuck'),sub:'<span style="font-size:19px">'+names(r.fin)+' finish, in this order</span>',left:1,tone:r.left.length?'bad':'ok'})); });
+    if(m.s===2) STUCK.forEach((q,i)=>v.push(box('tr'+i,680,82+i*92,550,78,{title:NAMES[q]+(m.n===2&&q===VICTIM?': the victim':''),sub:'<span style="font-size:19px">holds '+HELD[q]+' units · has worked for '+MIN[q]+' minutes</span>',left:1,tone:m.n===2?(q===VICTIM?'hot':'done'):'plain'})));
+    return v; }
+  if(m.s===3){ const X=[200,560,1000], at=m.n===1?X[2]:m.n===2?X[1]:X[1]; return [box('rl',120,310,1040,5,{tone:'rail'}), circ('d0',X[0],312,14,'',{tone:'plain'}), circ('d1',X[1],312,14,'',{tone:'ok'}), circ('d2',X[2],312,14,'',{tone:'bad'}),
+      txt('x0',X[0]-90,345,180,'start',{align:'center',color:'muted'}), txt('x1',X[1]-150,345,300,'saved point',{align:'center',color:'ok',weight:700}), txt('x2',X[2]-150,345,300,'stuck here',{align:'center',color:'bad',weight:700}),
+      circ('T4',at,220,TR+6,NAMES[VICTIM],{fs:30,tone:m.n===1?'bad':'ok'}), m.n>=2?arr('bk',[[X[2]-30,180],[X[2]-60,130],[X[1]+90,130],[X[1]+48,176]],{c:'acc',dash:1}):null,
+      m.n>=3?say('rb',340,430,600,110,'What it had taken since then goes to the others','<span style="font-size:20px">'+NAMES[VICTIM]+' does that part of the work again later</span>','ok'):null]; }
+  const v=[circ('T4',220,290,70,NAMES[VICTIM],{fs:40,tone:m.n>=4?'ok':'bad',sub:m.n>=4?'goes on':'rolled back'})];
+  [1,2,3].forEach(i=>{ if(m.n>=i) v.push(box('rk'+i,400+(i-1)*190,230,170,120,{title:'<span style="font-size:32px">'+i+'×</span>',sub:'rolled back',tone:'zbad'})); });
+  if(m.n>=4) v.push(box('pk',970,230,260,120,{title:'price goes up',sub:'next time, choose another one',tone:'ok'}));
+  return v;
+});
+
+/* ======================================================================================
+   CLOSING
+   ====================================================================================== */
+const TERMS=[['deadlock','a group blocked, each waiting for another one in it'],['livelock','busy, trying again and again, with no progress'],['starvation','one thread passed over for ever'],['mutual exclusion','only one holder at a time'],['hold and wait','keep one, ask for another'],['no preemption','only the holder can give it back'],
+  ['circular wait','the waiting forms a ring'],['request edge','thread → resource: waiting'],['assignment edge','resource → thread: held'],['claim edge','may ask for it later'],['safe state','an order exists in which all can finish'],['safe sequence','that order'],['Need','Max − Allocation'],['wait-for graph','threads only: who waits for whom'],['victim','the thread that has to give way']];
+const QA=[['Two threads keep trying again and never get on. Is it a deadlock?','No, a livelock. In a deadlock they are blocked.'],['A graph has a ring, and each type has 2 instances. Is it a deadlock?','Perhaps. Can a thread outside the ring finish?'],['All threads take locks in increasing order. Which condition is impossible?','Circular wait: a ring needs a step back down.'],
+  ['A request is within Need and Available. Can the banker still say no?','Yes, if the state after it would be unsafe.'],["What is the one difference between the banker's check and detection?",'Need becomes Request: what it asks for now.']];
+scene('What to remember', ()=>({s:0,n:0,a:false}), [
+  {cap:'Three answers, side by side.', more:'No answer is best everywhere. Real systems mix them: ordered locks in the kernel, detection in the database.', do:[m=>{}]},
+  {cap:'The words to know, in one place.', more:'Each one came up in the lesson. Use them in your answers: the exam asks for them by name.', dt:120, do:[1,2,3,4,5].map(n=>m=>{m.s=1;m.n=n})},
+  {cap:'Check yourself: one question for each goal.', more:'If one is hard, go back to its chapter: the numbers are on the right.', dt:450, do:[1,2,3,4,5].map(n=>m=>{m.s=2;m.n=n})},
+  {cap:'Compare with your answers.', more:'Different words are fine. The reason matters.', do:[m=>{m.a=true}]},
+  {cap:'Next: Topic 10, memory management.', more:'Another resource that threads share, and that the system must give out with care.', do:[m=>{m.s=3}]},
+  {cap:'Now you try. The tools write P0, P1, … for our T0, T1, …', more:'Build your own graph, change the banker\'s numbers, and predict the answer before you press Play.', do:[m=>{m.s=4}]}
+], m=>{
+  if(m.s===0) return [tbl('cmp',50,80,1180,480,[19,27,27,27],['','Prevention','Avoidance','Detection and recovery'],[['When it acts','when the program is written','at every request','after it has happened'],['What it must know','an order of the resources','the maximum of every thread','who holds and who waits now'],
+    ['The price','rules everyone must follow; less sharing','free resources wait; a check each time','lost work; time until it is found'],['Where you meet it','locks in kernels and applications','systems with fixed, known tasks','databases']])];
+  if(m.s===1) return TERMS.slice(0,m.n*3).map(([t,d],i)=>box('tm'+i,60+(i%3)*390,86+Math.floor(i/3)*100,370,90,{title:t,sub:d,left:1,fs:19}));
+  if(m.s===2){ const v=[]; QA.slice(0,m.n).forEach(([q,a],i)=>{ const y=92+i*96; v.push(circ('cn'+i,110,y+40,34,''+(i+1),{tone:'ok',fs:28}), box('cq'+i,170,y,830,80,{title:q,sub:m.a?'<b style="color:var(--ok)">'+a+'</b>':'',left:1,fs:21}), pill('cc'+i,1030,y+18,chaptersFor(i+1))); }); return v; }
+  if(m.s===3) return [box('nw0',150,190,400,220,{title:TOP('TODAY','Topic 9'),sub:'<span style="font-size:21px">deadlock: draw it, prevent it, avoid it, repair it</span>',tone:'ok'}), arr('na',[[560,300],[716,300]],{c:'acc'}), box('nw1',730,190,400,220,{title:TOP('NEXT','Topic 10'),sub:'<span style="font-size:21px">memory management: addresses, allocation, paging</span>',tone:'hot'})];
+  return [link('l1',70,200,360,150,'rag-deadlock.html','Resource allocation graph ↗','build a graph and look for the ring'), link('l2',460,200,360,150,'bankers-algorithm.html',"Banker's algorithm ↗",'safety check and requests, with your numbers'), link('l3',850,200,360,150,'deadlock-detection.html','Deadlock detection ↗','several instances: is it really stuck?'), txt('ln',70,400,1140,'Then do Class Activity 7: predict first, check with the tool after.',{size:24,align:'center',color:'muted'})];
+});
+
+/* ======================================================================================
+   Which goal each chapter serves, and the "In practice" step at the end of each concept
+   ====================================================================================== */
+const OBJ={'Resources, and how threads use them':[1],'The four conditions':[1],'The resource-allocation graph':[2],'From code to a graph':[2],'Reading the graph':[2],'Prevention: break one condition':[3],'Safe and unsafe states':[4],'One instance each: claim edges':[4],
+  "The banker's tables":[4],'The safety check':[4],'Should we grant this request?':[4],'Detection: find the deadlock':[5],'Recovery: repair it':[5]};
+const AT_L={T0:[720,190],R1:[1060,190],T1:[1060,440],R2:[720,440]}, LOCKG={inst:{R1:1,R2:1},threads:['T0','T1'],edges:{a:asg('R1','T0'),c:req('T1','R1'),b:asg('R2','T1')}};
+const POOL4={P:[900,200],T2:[720,450],T1:[880,450],T0:[1040,450]};
+const EX={
+ 'Resources, and how threads use them':{title:'Locks and connections in code', cap:'The same three steps, in every program you write.', more:'The most common mistake is to forget the third one: a connection that is never closed is a dot that never comes back.',
+  view:()=>[code('c1',60,140,540,['lock(&m);                  // request','count = count + 1;         // use','unlock(&m);                // release'],{head:'C: a mutex',mark:['lock','','ok']}), code('c2',650,140,580,['c = pool.getConnection();  // request','c.query("SELECT …");       // use','c.close();                 // release'],{head:'a connection pool',cc:'pb',mark:['lock','','ok']}),
+    txt('n',60,350,1170,'If the resource is not free, the first line does not return until it is.',{size:24,color:'muted',align:'center'})]},
+ 'The four conditions':{title:'Two people in a corridor', cap:'Both step aside the same way, again and again. That is a livelock.', more:'The cure in software: wait for a random time before the next try, so that the two stop moving together.', dt:850,
+  do:[m=>{m.y=[0,0]},m=>{m.y=[1,1]},m=>{m.y=[0,0]},m=>{m.y=[1,1]},m=>{m.y=[1,0];m.r=true},m=>{m.x=true}],
+  view:m=>{ const y=m.y||[0,0], X=m.x?[900,340]:[520,740]; return [box('wa',140,150,1000,6,{tone:'rail'}), box('wb',140,430,1000,6,{tone:'rail'}), circ('pa',X[0],220+y[0]*140,46,'A →',{fs:24,tone:'pa'}), circ('pb',X[1],220+y[1]*140,46,'← B',{fs:24,tone:'pb'}), m.r?pill('rr',440,490,'B waits a random time: A gets past',{tone:'ok'}):pill('rr',480,490,'busy, but no progress',{tone:'bad'})]; }},
+ 'The resource-allocation graph':{title:'The lock table of a database', cap:'A database keeps exactly this picture, as a table.', more:'One row for each lock: who holds it, and who is waiting. Each row is one or two edges of the graph.',
+  view:()=>[tbl('lt',50,150,520,250,[40,30,30],['Row','Held by','Waiting'],[['order 55','T0','T1'],['stock 42','T1','nobody']]), ...gv(AT_L,LOCKG,{label:{R1:'order 55',R2:'stock 42'},res:{wide:130}}), legend('leg',620,540,['req','asg']), txt('nd',50,440,520,'No ring: T0 can finish, then T1.',{size:24,color:'ok',weight:700,align:'center'})]},
+ 'Reading the graph':{title:'How big must the pool be?', cap:'One more connection is enough: 3 × (2 − 1) + 1 = <b class="kok">4</b>.', more:'HikariCP, a Java connection pool, gives this rule: threads × (connections each − 1) + 1. Then one thread can always finish.', dt:900,
+  do:[m=>{m.g={inst:{P:4},threads:['T0','T1','T2'],done:[],edges:{a0:asg('P','T0',2),a1:asg('P','T1',1),a2:asg('P','T2',0),b0:req('T0','P'),b1:req('T1','P'),b2:req('T2','P')}}}].concat(run(6)),
+  view:m=>[...gv(POOL4,m.g.inst.P===4?m.g:copy(G.pool),{label:{P:'connection pool: 4'},res:{gap:160,wide:620,tall:96},seg:(e,T,q,d)=>{ if(e.kind==='req') return [[T[0]+30,T[1]-TR+6],[T[0]+30,q.cy+q.tall/2+7]]; const L=Math.hypot(T[0]-d[0],T[1]-d[1]); return [d,[T[0]-(T[0]-d[0])/L*(TR+7),T[1]-(T[1]-d[1])/L*(TR+7)]]; }}),
+    say('hk',50,150,480,250,'The smallest safe pool','<span style="font-size:21px;line-height:1.6">threads × (each − 1) + 1<br>3 × (2 − 1) + 1 = <b style="color:var(--ok)">4</b><br><br>Everyone holds one less than it needs, and one connection is left.</span>','hot')]},
+ 'Prevention: break one condition':{title:'The Linux kernel checks the order', cap:'<b>lockdep</b> remembers the order of locks, and warns before a deadlock ever happens.', more:'It records which lock was taken while which other lock was held. If the orders can form a circle, it reports it.', dt:900, do:[m=>{m.n=1},m=>{m.n=2},m=>{m.n=3}],
+  view:m=>{ const v=[code('k1',60,130,340,['lock(A);','lock(B);'],{head:'seen on Monday'})]; if(m.n>=2) v.push(code('k2',60,280,340,['lock(B);','lock(A);'],{head:'seen on Tuesday',mark:['','bad']}));
+    v.push(circ('ka',640,240,50,'A',{tone:'lock'}), circ('kb',980,240,50,'B',{tone:'lock'}), arr('kab',[[692,222],[924,222]],{c:'acc'})); if(m.n>=2) v.push(arr('kba',[[928,260],[696,260]],{c:'bad'}));
+    if(m.n>=3) v.push(code('kw',60,450,1160,['WARNING: possible circular locking dependency detected'],{head:'kernel log',mark:['bad']}), txt('kn',640,330,400,'No thread was stuck. The bug was found anyway.',{size:21,color:'muted',align:'center'})); return v; }},
+ 'Safe and unsafe states':{title:'Where the name comes from', cap:'A bank lends cash only if it can still serve every customer, in some order.', more:'C asks for $1,000 more. The bank has it, but would then be in the unsafe state you just saw. So C has to wait.', do:[m=>{Object.assign(m,barsInit())}],
+  view:m=>[...barsView(m,{nm:['A','B','C'],u:q=>'$'+q+',000',freeName:'cash'}), say('bk',800,130,430,130,'Credit limits','<span style="font-size:20px">$8,000, $4,000 and $7,000, with $10,000 in the bank</span>'), say('bq',800,290,430,140,'C asks for $1,000','<span style="font-size:20px">There is cash, but the answer is “later”.</span>','lock')]},
+ 'Should we grant this request?':{title:'Does anybody run it?', cap:'General-purpose systems do not. But the idea is alive: <b class="kacc">check before you admit</b>.', more:'Kubernetes places a container only on a machine that has room for the CPU and memory it asked for. It does not run the banker\'s algorithm.', dt:600, do:[1,2,3,4].map(n=>m=>{m.n=n}),
+  view:m=>{ const L=[['Nobody knows the maximum','Programs cannot say in advance how much they will need.'],['Threads come and go','The tables would change all the time.'],['Every request costs a check','About m × n² steps for n threads and m types.']];
+    const v=L.slice(0,m.n).map(([t,s],i)=>box('w'+i,50+i*400,120,380,170,{title:t,sub:'<span style="font-size:20px">'+s+'</span>'})); if(m.n>=4) v.push(box('kp',50,360,300,130,{title:'New container',sub:'<span style="font-size:19px">asks for 2 CPUs, 4 GB</span>',tone:'pa'}), arr('ka',[[360,425],[446,425]],{c:'acc'}), box('kn1',460,360,370,130,{title:'Machine 1: 1 CPU left',sub:'<span style="font-size:19px">✗ not here</span>',tone:'zbad'}), box('kn2',860,360,370,130,{title:'Machine 2: 6 CPUs left',sub:'<span style="font-size:19px">✓ placed here</span>',tone:'ok'})); return v; }},
+ 'Detection: find the deadlock':{title:'PostgreSQL waits one second first', cap:'A database looks for a ring only when a lock has kept somebody waiting.', more:'The check is expensive and most waits are short. The default wait, deadlock_timeout, is 1 second.', dt:800, do:[1,2,3].map(n=>m=>{m.n=n}),
+  view:m=>{ const v=[box('tl',80,250,1120,5,{tone:'rail'}), box('p1',100,170,220,70,{title:'waits for a lock',fs:20,tone:'lock'})]; if(m.n>=2) v.push(box('p2',340,196,430,44,{title:'1 second',fs:20,tone:'plain'}), box('p3',800,170,190,70,{title:'look for a ring',fs:20,tone:'hot'}));
+    if(m.n>=3) v.push(code('pe',80,330,1120,['ERROR:  deadlock detected'],{head:'one transaction gets this',mark:['bad']}), txt('pn',80,450,1120,'That transaction is undone. The others go on.',{size:24,color:'ok',weight:700,align:'center'})); return v; }},
+ 'Recovery: repair it':{title:'MySQL chooses a small transaction', cap:'InnoDB <b>tries to undo a small transaction</b>. Your program must be ready to try again.', more:'Small means few rows inserted, updated or deleted. Every program that writes to a database needs this retry.', dt:900, do:[1,2].map(n=>m=>{m.n=n}),
+  view:m=>[box('i1',60,140,500,150,{title:'Transaction 1',sub:'<span style="font-size:21px">900 rows changed</span>'+(m.n>=2?'<br><b style="color:var(--ok);font-size:20px">✓ goes on</b>':''),tone:m.n>=2?'ok':'plain'}), box('i2',60,330,500,150,{title:'Transaction 2',sub:'<span style="font-size:21px">3 rows changed</span>'+(m.n>=2?'<br><b style="color:var(--bad);font-size:20px">undone</b>':''),tone:m.n>=2?'zbad':'plain'}),
+    code('ir',640,170,580,['for (try = 1; try <= 3; try++) {','  begin(); … commit();','  if (!deadlock) break;','  sleep(random());','}'],{head:'your program',mark:['','','','hot','']})]}
+};
+finishChapters(OBJ,EX);
+window.lesson=startLesson();
+</script>
+</body>
+</html>
