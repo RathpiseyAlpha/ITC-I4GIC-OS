@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script>try{var t=localStorage.getItem('os-theme')||'light';if(t==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
+<script src="viz-text.js"></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Synchronization worksheet — Teaching mode</title>
+<link rel="stylesheet" href="lesson-player.css">
+<link rel="stylesheet" href="os-theme.css">
+</head>
+<body>
+<header>
+  <a class="back" href="index.html">&larr; All visualizations</a>
+  <div><h1>Synchronization worksheet — Teaching mode</h1><div class="sub">Every problem solved step by step. Click the picture or press → to go on; keys 1 to 6 open a problem; at “Your turn”, solve it on paper first.</div></div>
+</header>
+<div id="player"></div>
+
+<script src="lesson-player.js"></script>
+<script src="worksheet-sim.js"></script>
+<script>
+/* ======================================================================================
+   SHARED PIECES. A model m has v (the version of the program on the screen, see worksheet-sim.js) and s (a running
+   simulation of it, or null). play(run) starts a run and moves it one step at a time.
+   ====================================================================================== */
+const W=Worksheet;
+const COL={M1:'pa',M2:'pb',C:'pt',P1:'pa',P2:'pb',P3:'pt',A:'pa',B:'pb',D1:'pa',D2:'pa',D3:'pa',U1:'pb'};
+const CALL=/^(wait|signal)\((\w+)\)$/;
+const runOf=(name,extra)=>{ const r=W.R[name]; return [m=>{ m.s=W.make(r.v,r.o); m.v=r.v; m.prev=null; m.gaps=false; m.mode=''; m.goal=null; if(extra) extra(m); }].concat(r.seq.map(p=>m=>{ W.step(m.s,p); })); };
+/* put(version): show the next version of the code; the calls it adds fly in from their semaphore and stay marked */
+const put=(v,extra)=>m=>{ m.prev=m.v; m.v=v; m.s=null; m.gaps=false; m.mode=''; m.goal=null; if(extra) extra(m); };
+const NM=n=>'<b class="'+({pa:'kpa',pb:'kpb',pt:'kpt'}[COL[n]])+'">'+n+'</b>';
+const keysOf=lines=>{ const n={}; return lines.map(l=>l+'#'+(n[l]=(n[l]||0)+1)); };
+
+/* A program: the panel, one item per line, and the marker of every process that runs it. Returns where things are. */
+function prog(v,m,tpl,x,y,w,o){
+  const lines=W.V[m.v].code[tpl], ks=keysOf(lines), old=m.prev?new Set(keysOf(W.V[m.prev].code[tpl]||[])):null, lh=o.lh||37, s=m.s;
+  const who=s?s.names.filter(n=>s.tpl[n]===tpl):[], at={}, Y={}, gap=m.gaps?(o.gap||24):0; let yy=y+38;
+  const rows=[], g=i=>{ if(gap) { rows.push(line(tpl+'gap'+i,x+12,yy+2,w-24,gap-4,'',{cls:'gap'})); yy+=gap; } };
+  lines.forEach((l,i)=>{ if(!/^go to/.test(l)) g(i);
+    const c=CALL.exec(l), here=who.some(n=>s.last[n]===i&&!W.finished(s,n));
+    rows.push(line(tpl+ks[i],x+12,yy+2,w-24,lh-4,(o.text?o.text(l):l),{cls:(c?'call':/^go to/.test(l)?'dim':'')+(here?' cur':'')+(c&&old&&!old.has(ks[i])?' new':''),fs:o.fs,c:o.c,from:c&&o.semAt&&o.semAt[c[2]]}));
+    Y[ks[i]]=yy+lh/2; Y[i]=yy+lh/2; yy+=lh; });
+  if(gap&&!/^go to/.test(lines[lines.length-1])) g('z');
+  v.push({k:tpl+'panel',t:'pbox',x,y,w,h:yy-y+8,head:o.head,c:o.c,still:1}, ...rows);
+  const n={};
+  who.forEach(p=>{ const i=s.last[p], j=n[i]=(n[i]||0)+1, tw=o.tw||44, tx=x+w-(o.tr||14)-tw-(j-1)*(tw+3), ty=i<0?y+6:Y[i]-15;
+    at[p]=[tx,ty]; v.push(proc('pc'+p,tx,ty,p,COL[p],{w:tw,zz:W.asleep(s,p),fin:W.finished(s,p)})); });
+  return {at,Y,x,w,bottom:yy+8};
+}
+/* A semaphore: its value, and who sleeps in it */
+function semBox(v,m,name,x,y,w){ const sems=W.V[m.v].sems; if(!(name in sems)) return;
+  const val=m.s?m.s.sem[name]:sems[name], q=m.s?m.s.queue.filter(n=>m.s.zz[n]===name):[], hot=m.s&&m.s.lastOp&&m.s.lastOp.s===name;
+  v.push(sem('sem'+name,x,y,name,val==null?'?':val,{w,h:62,tone:hot?'hot':'plain',sub:q.length?'<b style="color:var(--bad)">'+q.join(', ')+' asleep</b>':(m.s||val==null?'':'starts here')})); }
+/* An arrow from the signal(s) of one program to the wait(s) of the other */
+function follow(v,name,from,to,y1,y2,c,dash){ if(y1==null||y2==null) return; const right=from.x<to.x;
+  v.push(arr('fl'+name,[[right?from.x+from.w+4:from.x-4,y1],[right?to.x-6:to.x+to.w+6,y2]],{c:c||'lock',curve:'h',dash})); }
+const last=m=>m.s&&m.s.bad;
+const card=(k,x,y,w,h,title,sub,on,o={})=>({k,t:'card',x,y,w,h,title,sub,on,...o});
+const T=(t,h)=>'<span style="display:block;font:700 14px var(--sans);letter-spacing:.06em;color:var(--accent);margin-bottom:6px">'+t+'</span>'+h;
+
+/* ======================================================================================
+   OPENING
+   ====================================================================================== */
+const PROBS=[['1','Particle pairs','a full buffer, an empty one, and pairs that must stay together'],['2a','Print HELLO','which outputs are possible, then exactly one'],['3a','A shared counter','six orders, three results'],
+  ['4a','Four sections of code','before, never together, and a meeting point'],['5','People on the stairs','two flights, one landing, both directions'],['6a','Can it deadlock?','three programs to judge']];
+scene({id:'start',title:'The worksheet'}, ()=>({n:0,s:0}), [
+  {cap:'The synchronization worksheet: six problems, and one way to solve them all.', more:'Paper and pencil first, then the animation. Every run you will see is a real one: a simulator executes the code line by line.', do:[m=>{}]},
+  {cap:'You already have the tools. The <b class="kacc">starting value</b> tells you which job a semaphore does.', more:'From the semaphores lesson: order, pool, lock, and one rule against deadlock.', dt:450, do:[1,2,3,4].map(n=>m=>{m.s=1;m.n=n})},
+  {cap:'After this you can do four things with any synchronization problem.', dt:450, do:[1,2,3,4].map(n=>m=>{m.s=2;m.n=n})},
+  {cap:'The six problems. Click one to go straight to it, or go on for the method.', more:'The keys 1 to 6 do the same. ☰ Problems lists every part.', dt:250, do:[1,2,3,4,5,6].map(n=>m=>{m.s=3;m.n=n})}
+], m=>{
+  if(m.s===0) return [txt('t1',140,190,1000,'Synchronization worksheet',{size:80,serif:1,align:'center'}), txt('t2',140,320,1000,'How to solve each problem, step by step',{size:34,color:'muted',align:'center'}),
+    raw('cr',240,470,800,70,'<div class="credit">Problems adapted from the Synchronization Worksheet of <a href="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/" target="_blank" rel="noopener">MIT OpenCourseWare 6.004 Computation Structures, Spring 2017</a>, CC BY-NC-SA 4.0. Reworded and redrawn; this page is shared under the same licence.</div>')];
+  if(m.s===1) return [['S = 0','an order','signal where it has happened, wait where it is needed'],['S = K','a pool','the value is how many are left'],['S = 1','a lock','wait before, signal after: one at a time'],['many','one order','everyone takes them in the same order: no deadlock']].slice(0,m.n)
+    .map(([a,b,c],i)=>box('k'+i,70+i*290,150,270,280,{title:'<span style="font:800 44px var(--mono);color:var(--accent)">'+a+'</span>',sub:'<b style="font-size:26px;color:var(--ink)">'+b+'</b><br><span style="font-size:19px">'+c+'</span>',tone:i===3?'lock':'plain'}));
+  if(m.s===2) return [['Turn a rule in words into an order, a count or a lock','every problem'],['Choose the starting values and place the calls','problems 1, 2, 3, 4, 5'],['Find the order of steps that breaks a wrong answer','every trap'],['Decide whether a set of processes can deadlock','problems 5 and 6']].slice(0,m.n)
+    .flatMap(([a,b],i)=>[circ('gn'+i,120,150+i*108,36,''+(i+1),{tone:'ok',fs:28}), box('gb'+i,185,104+i*108,1000,92,{title:a,sub:b,left:1})]);
+  return PROBS.slice(0,m.n).map(([id,t,s],i)=>card('pr'+i,60+(i%3)*395,100+Math.floor(i/3)*235,370,215,T('PROBLEM '+(i+1),t),s,()=>goTo(id)));
+});
+
+scene({id:'method',title:'The method'}, ()=>({n:0,ex:0}), [
+  {cap:'Four steps, for every problem. First: write each rule as an <b class="kacc">order</b>, a <b class="kacc">count</b> or a <b class="kacc">lock</b>.', more:'“Before”, “after”, “only when” → an order. “At most”, “how many” → a count. “Not at the same time” → a lock.', do:[m=>{m.n=1}]},
+  {cap:'Second: one semaphore for each. Its starting value is <b class="kacc">how many wait() calls may pass right now</b>.', more:'Nothing has happened yet: 0. K free places: K. The room is free: 1.', do:[m=>{m.n=2}]},
+  {cap:'Third: <b class="klock">signal</b> right after the thing happens; <b class="klock">wait</b> right before it is needed.', more:'Not earlier and not later: every extra line between them is a constraint nobody asked for.', do:[m=>{m.n=3}]},
+  {cap:'Fourth: attack your answer. Be the worst scheduler you can imagine.', more:'Stop a process at its worst moment and run the others. Ask: is a rule broken? Is everyone asleep?', do:[m=>{m.n=4}]}
+], m=>{
+  const S=[['1','Name the rule','order, count or lock?','“C only when B is done”','an order: B ≺ C'],['2','Starting value','how many may pass now?','B has not happened yet','S = 0'],['3','Place the calls','signal after, wait before','B; <b class="klock">signal(S)</b>','<b class="klock">wait(S)</b>; C'],['4','Attack it','find an order that breaks it','C’s process runs first','it sleeps until B is done ✓']];
+  return S.slice(0,m.n).flatMap(([n,t,s,a,b],i)=>{ const x=50+i*300; return [
+    box('mb'+i,x,96,280,190,{title:T('STEP '+n,t),sub:'<span style="font-size:20px">'+s+'</span>',top:1,tone:i===m.n-1?'hot':'plain'}),
+    box('me'+i,x,350,280,160,{title:'<span style="font-size:20px;font-weight:600">'+a+'</span>',sub:'<b style="font-size:21px;color:var(--ink)">'+b+'</b>',tone:i===3?'ok':'plain'}), arr('ma'+i,[[x+140,290],[x+140,346]],{c:'muted'}),
+    ...(i?[arr('mn'+i,[[x-18,190],[x-3,190]],{c:'muted',head:false})]:[])]; }).concat(m.n?[txt('mt',50,528,1180,'the same small example, all the way: B must finish before C starts',{size:18,color:'muted',align:'center'})]:[]);
+});
+
+/* ======================================================================================
+   PROBLEM 1
+   ====================================================================================== */
+ICON.machine='<svg viewBox="0 0 48 48"><rect x="5" y="16" width="38" height="24" rx="4" fill="currentColor" opacity=".18" stroke="currentColor" stroke-width="3"/><path d="M12 16V8h8v8M28 16V8h8v8" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="17" cy="28" r="4" fill="currentColor"/><circle cx="31" cy="28" r="4" fill="currentColor"/></svg>';
+ICON.box='<svg viewBox="0 0 48 48"><path d="M6 16 24 7l18 9v18l-18 9-18-9z" fill="currentColor" opacity=".18" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/><path d="M6 16l18 9 18-9M24 25v18" fill="none" stroke="currentColor" stroke-width="3"/></svg>';
+const SEM1={spaces:[552,250],lock:[552,328],pairs:[552,406]};
+const RULES1=[['Two free slots','a machine places a pair only when there is room for both'],['Side by side','nothing from another machine between P1 and P2'],['At most 100','50 pairs: the buffer never overflows'],['Never empty','the packaging machine breaks if it finds nothing']];
+function view1(m){
+  if(m.mode==='table'){ const R=[['Never fetch from an empty buffer','a count: finished pairs','pairs','0','nothing is ready yet'],['Room for two, at most 100 slots','a count: free places for a pair','spaces','50','100 slots = 50 places'],['Nothing between P1 and P2','a lock: one machine places at a time','lock','1','nobody is placing']];
+    return R.slice(0,m.n).flatMap(([a,b,c,d,e],i)=>{ const y=110+i*145; return [box('ta'+i,60,y,400,115,{title:a,fs:22,sub:i===1?'rules 1 and 3':i===2?'rule 2':'rule 4'}), arr('tx'+i,[[464,y+57],[512,y+57]],{c:'muted'}), box('tb'+i,518,y,330,115,{title:b,fs:21,tone:'hot'}), arr('ty'+i,[[852,y+57],[900,y+57]],{c:'muted'}),
+      box('tc'+i,906,y,314,115,{title:'<span style="font:800 32px var(--mono);color:var(--lockc)">'+c+' = '+d+'</span>',sub:e,tone:'lock'})]; }); }
+  const v=[], s=m.s||W.make(m.v), win=m.win||0, used=s.buf.filter(Boolean).length, X=i=>394+i*62;
+  v.push(raw('strip',90,86,1100,46,'<div class="strip" style="height:46px">'+s.buf.map(b=>'<i class="'+(b?b.m:'')+'"></i>').join('')+'</div>'),
+    txt('stl',90,58,500,'the particle buffer: 100 slots, '+used+' full',{size:17,color:'muted',still:1}), txt('zl',150,160,230,'zoom on 8 slots',{size:17,color:'muted',align:'right'}));
+  for(let i=0;i<8;i++){ const k=(win+i)%100; v.push(slot('z'+i,X(i),148,58,44,'',{idx:k,tone:s.bad==='empty'&&k===s.outP?'bad':'plain',still:1})); }
+  let P={};
+  if(m.mode==='pic'){
+    v.push(box('mM1',60,250,230,120,{title:'Machine '+NM('M1'),icon:'machine',tone:'pa'}), box('mM2',60,400,230,120,{title:'Machine '+NM('M2'),icon:'machine',tone:'pb'}), box('mC',990,290,230,170,{title:'Packaging',sub:'one machine: '+NM('C')+(s.shipped?'<br><b class="kok">shipped: '+s.shipped+'</b>':''),icon:'box',tone:'pt'}));
+    P={M1:[150,250],M2:[150,400],C:[1060,300]};
+    RULES1.slice(0,m.n||0).forEach(([a,b],i)=>v.push(box('ru'+i,325+(i%2)*325,250+Math.floor(i/2)*145,310,130,{title:'<span class="kacc">'+(i+1)+'</span> · '+a,sub:b,fs:22})));
+  } else {
+    const o={semAt:SEM1,lh:36,fs:18};
+    P={...prog(v,m,'P',60,232,470,{...o,c:'pa',head:'Producer (every machine)'}).at, ...prog(v,m,'C',750,232,470,{...o,c:'pt',head:'Consumer (one packaging machine)'}).at};
+    for(const k in SEM1) semBox(v,m,k,SEM1[k][0]-6,SEM1[k][1],188);
+    if(m.rules) RULES1.forEach(([a],i)=>v.push(txt('rq'+i,545,250+i*72,195,'<b class="kacc">'+(i+1)+'</b> '+a,{size:19,weight:600})));
+  }
+  if(m.mode!=='pic'&&!m.gaps) v.push(txt('hl',900,160,100,'packaging:',{size:17,color:'muted'}));
+  s.buf.forEach((b,i)=>{ const d=(i-win+100)%100; if(b&&d<8) v.push({k:b.u,t:'let',x:X(d)+4,y:152,w:50,h:36,ch:'P'+b.n,c:COL[b.m]||'muted',fs:18,z:4,from:P[b.m],st:s.bad==='overflow'&&b.m!=='old'?'no':''}); });
+  s.hold.forEach((b,i)=>v.push({k:b.u,t:'let',x:m.mode==='pic'?1045+i*60:1000+i*60,y:m.mode==='pic'?470:152,w:50,h:36,ch:'P'+b.n,c:COL[b.m]||'muted',fs:18,z:4,st:s.bad==='mixed'?'no':''}));
+  const NO={empty:'✗ slot 0 is empty: the packaging machine breaks',mixed:'✗ two particles from two machines: not a pair',overflow:'✗ a pair nobody has fetched is overwritten'};
+  if(m.s&&s.bad) v.push(note('no',60,488,1160,NO[s.bad],{tone:'bad'}));
+  if(m.s&&W.stuck(s)) v.push(note('no',536,498,208,'✗ all asleep',{tone:'bad'}));
+  if(m.good) v.push(note('ok1',536,498,208,'✓ solved',{tone:'ok'}));
+  return v;
+}
+scene({id:'1',short:'1',label:'Problem 1',title:'Particle pairs'}, ()=>({v:'1.bare',s:null,mode:'pic',n:0}), [
+  {tag:'q',cap:'Several machines make <b class="kacc">pairs of particles</b>. One packaging machine takes a pair at a time.', more:'A pair takes 2 slots of a shared buffer with 100 slots. It is the producer–consumer problem, two items at a time.', dt:700, do:runOf('1.look',m=>{m.mode='pic';m.n=0})},
+  {tag:'q',cap:'Four rules. The scheduler may stop any machine between any two lines.', more:'Use as few semaphores as you can, and no constraint that is not needed. There are many producers but only one consumer.', dt:350, do:[1,2,3,4].map(n=>m=>{m.s=null;m.mode='pic';m.n=n})},
+  {tag:'you',cap:'Which semaphores? Which starting values? Where do wait() and signal() go?', more:'Copy the two programs and fill the gaps. Go on when you are ready.', do:[m=>{m.mode='';m.gaps=true;m.rules=true}]},
+  {tag:'bad',cap:'No semaphores, first danger: the packaging machine runs first. <b class="kbad">Rule 4 is broken.</b>', dt:700, do:runOf('1.empty',m=>{m.rules=false})},
+  {tag:'bad',cap:'Second danger: '+NM('M1')+' and '+NM('M2')+' take turns, line by line. <b class="kbad">Rule 2 is broken.</b>', more:'Each machine placed its two particles in the right order, but they are not side by side.', dt:750, do:runOf('1.mixed')},
+  {tag:'work',cap:'Name each rule: two <b class="kacc">counts</b> and a <b class="kacc">lock</b>. Three semaphores.', more:'Count whole pairs, not particles: a machine needs both slots or none. So the count starts at 50, not 100.', dt:900, do:[1,2,3].map(n=>m=>{m.mode='table';m.n=n;m.s=null;m.v='1.bare'})},
+  {tag:'work',cap:'Rule 4: <b class="klock">signal(pairs)</b> when a whole pair is in; <b class="klock">wait(pairs)</b> before the first fetch.', more:'The signal comes after P2, not after P1: half a pair is of no use to the consumer.', do:[m=>{m.mode=''},put('1.pairs')]},
+  {tag:'bad',cap:'Still not enough: when all 100 slots are full, a machine writes over a pair. <b class="kbad">Rule 3.</b>', dt:900, do:runOf('1.over',m=>{m.win=0})},
+  {tag:'work',cap:'Rules 1 and 3: <b class="klock">wait(spaces)</b> before placing; <b class="klock">signal(spaces)</b> once both slots are empty.', more:'The consumer signals before it packages: the slots are already free, so why make a machine wait?', do:[m=>{m.s=null;m.v='1.pairs'},put('1.spaces')]},
+  {tag:'work',cap:'Rule 2: a <b class="klock">lock</b> around the two placing lines. Only the machines need it.', more:'There is one consumer, so nobody competes with it at its end of the buffer: a lock there would be an unnecessary constraint. The design suggested in Activity 5 locks the consumer too: also safe, only stricter, and useful there because your program shares more than the buffer slots.', do:[put('1.full')]},
+  {tag:'run',cap:'Run it from an empty buffer: the consumer sleeps until a whole pair is there; '+NM('M2')+' waits for the lock.', more:'Follow the round markers: each one is the line a machine has reached. Red means asleep in wait().', dt:800, do:runOf('1.first',m=>{m.win=0})},
+  {tag:'run',cap:'Run it with one place left: '+NM('M1')+' takes it, '+NM('M2')+' sleeps until a pair has been fetched.', more:'49 pairs are inside at the start. The buffer reaches 100 and never 102.', dt:800, do:runOf('1.last',m=>{m.win=96})},
+  {tag:'trap',cap:'The trap: take the lock <b>first</b>, and let the consumer use it too. <b class="kbad">Deadlock on a full buffer.</b>', more:'M1 sleeps on spaces while it holds the lock; the consumer needs the lock to free a space. Rule: take the lock last, just before the critical section.', dt:900, do:runOf('1.dead',m=>{m.win=96})},
+  {tag:'ans',cap:'<b class="kok">spaces = 50, pairs = 0, lock = 1.</b> Two counts for the two ends, a lock for the machines.', more:'Common mistakes: 100 instead of 50, signal(pairs) between the two particles, a missing starting value. A lock in the consumer is safe, but stricter than this question allows.', do:[m=>{m.s=null;m.prev=null;m.v='1.full';m.good=true}]},
+  {tag:'ex',cap:'The same problem: two threads write to one log, and each entry has two lines.', more:'Without the lock the lines of two requests mix, and nobody can read the log. Logging libraries usually hold a lock for the whole entry, and some put a bounded queue behind it.', do:[m=>{m.mode='ex'}]}
+], m=>{ if(m.mode!=='ex') return view1(m); return [
+  code('x1',60,130,540,['[req 41] GET /cart','[req 42] GET /pay','[req 41]   200 OK in 12 ms','[req 42]   500 ERROR'],{head:'no lock: lines from two requests mix',mark:['','bad','','bad']}),
+  code('x2',680,130,540,['[req 41] GET /cart','[req 41]   200 OK in 12 ms','[req 42] GET /pay','[req 42]   500 ERROR'],{head:'a lock around the whole entry',mark:['','','ok','ok']}),
+  box('x3',260,390,760,110,{title:'two lines of one entry = two particles of one pair',sub:'the lock covers both writes; the queue behind the log has a count of free places and a count of entries',tone:'lock'})]; });
+
+/* ======================================================================================
+   PROBLEM 2
+   ====================================================================================== */
+const SEM2={a:[145,160],b:[550,160],c:[955,160]};
+function view2(m){
+  const v=[], s=m.s, o={semAt:SEM2,lh:40,fs:20,gap:24}, P={}, X=[50,455,860];
+  ['1','2','3'].forEach((t,i)=>Object.assign(P,prog(v,m,t,X[i],240,370,{...o,c:['pa','pb','pt'][i],head:'Process '+t}).at));
+  for(const k in SEM2) semBox(v,m,k,SEM2[k][0],SEM2[k][1],180);
+  const n=m.word?m.word.length:0, x0=640-(n*72-10)/2, good=!s||!m.word||m.word.startsWith(s.out.map(q=>q.ch).join(''));
+  if(n) for(let i=0;i<n;i++) v.push(slot('t'+i,x0+i*72,78,62,62,'',{tone:'ghost'}));
+  if(s) s.out.forEach((q,i)=>v.push(letter('o'+i,x0+i*72,78,q.ch,COL[q.by],{from:P[q.by],z:5,st:m.word&&!m.word.startsWith(s.out.slice(0,i+1).map(r=>r.ch).join(''))?'no':''})));
+  if(m.tapeL) v.push(txt('tl',x0-190,96,175,m.tapeL,{size:18,color:'muted',align:'right'}));
+  if(m.msg&&(!m.msgWhen||m.msgWhen(m))) v.push(note('ms',50,538,1180,m.msg,{tone:m.tone||'hot',h:46}));
+  if(m.play) v.push(...['P1','P2','P3'].map((p,i)=>btn('go'+p,X[i],538,i===2?250:370,(s&&W.asleep(s,p)?p+' is asleep':'Run '+p+' ▸'),mm=>{W.step(mm.s,p)},{c:COL[p],h:46})), btn('rs',1125,538,105,'↻ Reset',mm=>{mm.s=W.make('2.full')},{c:'muted',h:46}));
+  return v;
+}
+const WORDS=['LEHO','HLOE','LOL'];
+function words(m){
+  const v=[txt('h1',70,70,330,'the output',{size:19,color:'muted',weight:700}), ...(m.f.some(Boolean)?[txt('h2',470,70,330,'only the letters of '+NM('P1'),{size:19,color:'muted',weight:700}), txt('h3',830,70,200,'P1 can print',{size:19,color:'muted',weight:700})]:[])];
+  WORDS.forEach((wd,i)=>{ const y=108+i*150; let k=0;
+    [...wd].forEach((ch,j)=>{ const p1=ch==='H'||ch==='E'; v.push(letter('w'+i+j,70+j*74,y,ch,p1?'pa':ch==='L'?'pb':'pt',{st:m.f[i]&&!p1?'off':''}));
+      if(m.f[i]&&p1){ const no='HE'[k%2]!==ch; v.push(letter('f'+i+j,470+k*74,y,ch,'pa',{from:[70+j*74,y],st:no&&m.f[i]>1?'no':'',z:4})); k++; } });
+    if(m.f[i]&&!k) v.push(txt('e'+i,470,y+14,300,'none',{size:24,color:'muted'}));
+    if(m.f[i]) v.push(...['H','E'].map((c,j)=>letter('r'+i+j,830+j*52,y+8,c,'muted',{s:46,fs:24})), txt('rd'+i,940,y+14,60,'…',{size:26,color:'muted'}));
+    if(m.f[i]>1) v.push(note('vd'+i,1010,y+5,210,i===0?'✗ NO':'✓ YES',{tone:i===0?'bad':'ok'}));
+    if(i<2) v.push(box('hr'+i,60,y+104,1160,2,{tone:'rail'})); });
+  return v;
+}
+scene({id:'2a',short:'2A',label:'Problem 2 (A)',title:'Which outputs are possible?'}, ()=>({v:'2.bare',s:null,mode:'',f:[0,0,0]}), [
+  {tag:'q',cap:'Three processes print letters for ever, with no semaphores at all.', more:'P1 prints H, E, H, E, … P2 prints only L, P3 only O. The scheduler may switch after any line.', do:[m=>{}]},
+  {tag:'you',cap:'Could the output be <b>LEHO</b>? <b>HLOE</b>? <b>LOL</b>? Yes or no for each.', more:'Ask yourself: what can the scheduler change, and what can it never change?', do:[m=>{m.mode='w'}]},
+  {tag:'work',cap:'The scheduler mixes the processes, but it can never change the order <b class="kacc">inside</b> one process.', more:'So L and O can appear anywhere, any number of times. Only H and E are tied together: H first, then E, then H again.', do:[m=>{m.mode=''; m.hint=true; m.msg='inside '+NM('P1')+': H, then E, then H, then E …'}]},
+  {tag:'work',cap:'The test: cross out every L and O. What is left must begin <b class="kacc">H E H E …</b>', more:'LEHO leaves E H. But the first letter P1 prints is always H, so an E can never come first. The answer is NO.', dt:1100, do:[m=>{m.mode='w'}, m=>{m.f[0]=1}, m=>{m.f[0]=2}]},
+  {tag:'work',cap:'<b>HLOE</b> leaves H E: possible. <b>LOL</b> leaves nothing, so nothing is wrong: possible.', dt:1000, do:[m=>{m.f[1]=1}, m=>{m.f[1]=2}, m=>{m.f[2]=1}, m=>{m.f[2]=2}]},
+  {tag:'run',cap:'To prove a YES, show the schedule. HLOE: '+NM('P1')+', '+NM('P2')+', '+NM('P3')+', '+NM('P1')+'.', dt:900, do:runOf('2.hloe',m=>{m.word='HLOE';m.msg=''})},
+  {tag:'run',cap:'LOL: '+NM('P2')+', '+NM('P3')+', '+NM('P2')+'. '+NM('P1')+' never got the CPU, and nobody promised that it would.', dt:900, do:runOf('2.lol',m=>{m.word='LOL'})},
+  {tag:'ans',cap:'LEHO <b class="kbad">NO</b> · HLOE <b class="kok">YES</b> · LOL <b class="kok">YES</b>', more:'To prove a NO, show the order inside one process that it breaks. To prove a YES, show one schedule.', do:[m=>{m.s=null;m.mode='w';m.f=[2,2,2]}]}
+], m=>m.mode==='w'?words(m):view2(m));
+
+scene({id:'2b',short:'2B',label:'Problem 2 (B)',title:'Print HELLO exactly once'}, ()=>({v:'2.given',s:null,word:'HELLO'}), [
+  {tag:'q',cap:'Now only <b>HELLO</b> may appear, once. Some calls are given; the rest, and the starting values, are missing.', more:'The processes still loop for ever. Use only the semaphores a, b and c. No negative starting values.', do:[m=>{}]},
+  {tag:'you',cap:'Give a, b and c a starting value, and add the missing wait() and signal() calls.', more:'Hint: how many times must each process go round its loop?', do:[m=>{}]},
+  {tag:'work',cap:'Draw the orders: H, E, then <b>two</b> L, then O. H before E is free: one process, one after the other.', more:'Two arrows are left to build: E ≺ both L, and both L ≺ O.', dt:700, do:[1,2,3].map(n=>m=>{m.mode='chain';m.n=n})},
+  {tag:'work',cap:'Starting values: H may go now, so <b class="klock">a = 1</b>. L and O must not, so <b class="klock">b = 0, c = 0</b>.', more:'Nobody ever signals a. That is what makes it “exactly once”: P1 passes wait(a) one time and never again.', do:[m=>{m.mode=''},put('2.start')]},
+  {tag:'work',cap:'Two L need two passes through wait(b): '+NM('P1')+' must <b class="klock">signal(b) twice</b>.', do:[put('2.two')]},
+  {tag:'work',cap:'O comes after both L: '+NM('P2')+' signals c after each L, and '+NM('P3')+' <b class="klock">waits twice</b>.', more:'A process that must wait for n events calls wait() n times.', do:[put('2.full')]},
+  {tag:'run',cap:'Run it with the worst scheduler: '+NM('P3')+' first, then '+NM('P2')+'. They sleep; the order is still right.', more:'At the end a, b and c are all 0 and everyone sleeps. Here that is what we want: nothing more can be printed.', dt:750, do:runOf('2.good')},
+  {tag:'trap',cap:'The trap: a single wait(c). After the first L, '+NM('P3')+' may run: <b class="kbad">HELO…</b>', more:'c is signalled twice, so P3 also goes round twice: even the luckiest order prints HELLOO.', dt:650, do:runOf('2.bad')},
+  {tag:'you',cap:'Be the scheduler: choose who runs next. Can you print anything but HELLO?', more:'Click the buttons under the programs.', do:[m=>{m.s=W.make('2.full');m.v='2.full';m.play=true;}]},
+  {tag:'ans',cap:'<b class="kok">a = 1, b = 0, c = 0</b>; signal(b) twice in '+NM('P1')+', signal(c) in '+NM('P2')+', wait(c) twice in '+NM('P3')+'.', more:'Another right answer: leave P1 as it is, and let P3 do wait(c), signal(b), wait(c), print O: P3 then asks for the second L.', do:[m=>{m.play=false;m.s=null;m.v='2.full';m.prev=null;m.msg='✓ checked in every possible order';m.tone='ok'}]},
+  {tag:'ex',cap:'“Wait for n events”: join the parts of a video only when both halves have been encoded.', more:'done counts finished parts. The same idea is WaitGroup in Go, CountDownLatch in Java and Promise.all in JavaScript.', do:[m=>{m.mode='ex'}]}
+], m=>{
+  if(m.mode==='chain'){ const L=[['H','pa'],['E','pa'],['L','pb'],['L','pb'],['O','pt']], X=i=>170+i*200+(i>1?20:0)+(i>3?20:0), v=L.map(([c,k],i)=>letter('o'+i,X(i),180,c,k,{s:96,fs:54}));
+    v.push(arr('c0',[[X(0)+102,228],[X(1)-8,228]],{c:'pa'}), txt('c0t',X(0)-30,300,270,'same process:<br>nothing to do',{size:20,color:'muted',align:'center'}));
+    if(m.n>1) v.push(arr('c1',[[X(1)+102,228],[X(2)-8,228]],{c:'lock'}), box('cb',X(1)+40,330,350,120,{title:'<span class="klock">b</span>: after E',sub:'<span style="font-size:20px">two L: two signals, two waits</span>',tone:'lock'}));
+    if(m.n>2) v.push(arr('c2',[[X(3)+102,228],[X(4)-8,228]],{c:'lock'}), box('cc',X(3)-10,330,350,120,{title:'<span class="klock">c</span>: after both L',sub:'<span style="font-size:20px">a signal for each L, two waits</span>',tone:'lock'}));
+    return v; }
+  if(m.mode==='ex') return [code('e1',60,130,360,['encode(first half);','sem_post(&amp;done);'],{head:'worker 1',mark:['','hot']}), code('e2',60,320,360,['encode(second half);','sem_post(&amp;done);'],{head:'worker 2',mark:['','hot']}),
+    sem('ed',520,255,'done',0,{w:200,sub:'starts at 0'}), code('e3',820,200,400,['sem_wait(&amp;done);','sem_wait(&amp;done);','join(first, second);','upload(film);'],{head:'main thread',mark:['hot','hot','','']}),
+    arr('ea',[[424,200],[516,280]],{c:'acc',curve:'h'}), arr('eb',[[424,390],[516,300]],{c:'acc',curve:'h'}), arr('ec',[[724,290],[816,290]],{c:'acc'}), txt('et',60,490,1160,'two events to wait for, two calls to wait: the film is joined only when both halves exist',{size:21,color:'muted',align:'center'})];
+  return view2(m); });
+
+/* ======================================================================================
+   PROBLEM 3
+   ====================================================================================== */
+const SEM3={x:[40,452],y:[600,452],s:[40,452],m:[40,452]};
+const rowHtml=(i,res,past)=>'<div class="rw t-'+(res.tone||'plain')+'">'+W.ORD[i].split(' ').map((q,j)=>'<b class="'+(j<past?'past':'')+'" style="--pc:'+(q[0]==='A'?C.pa:C.pb)+'">'+q+'</b>').join('')+'<span style="color:'+(res.v==='?'?C.muted:C.ink)+'">'+res.v+'</span></div>';
+function view3(m){
+  const v=[], s=m.s, o={semAt:SEM3,lh:36,fs:19,gap:22}, a=prog(v,m,'A',40,84,320,{...o,c:'pa',head:'Process A: add 1'}), b=prog(v,m,'B',450,84,320,{...o,c:'pb',head:'Process B: add 2'});
+  const L=s&&s.lastOp, reg=n=>s&&s.reg[n]!=null?s.reg[n]:'–', yy=344;
+  if(!m.noMem){
+    v.push(box('rA',40,yy,320,62,{title:'A’s R0 = <b>'+reg('A')+'</b>',tone:L&&L.n==='A'&&/ld|add/.test(L.t)?'pa':'plain',mono:1}), box('rB',450,yy,320,62,{title:'B’s R0 = <b>'+reg('B')+'</b>',tone:L&&L.n==='B'&&/ld|add/.test(L.t)?'pb':'plain',mono:1}),
+      box('mem',250,440,310,84,{title:'<span style="font:800 32px var(--mono)">counter = '+(s?s.cnt:10)+'</span>',tone:L&&L.t==='st'?'lock':'hot'}));
+    if(L&&(L.t==='ld'||L.t==='st')){ const x=L.n==='A'?305:505, r=[x,yy+66], c=[x,436]; v.push(arr('mv'+L.n+L.t,L.t==='ld'?[c,r]:[r,c],{c:L.n==='A'?'pa':'pb',wd:5})); } }
+  for(const k of ['x','y','s','m']) semBox(v,m,k,SEM3[k][0],SEM3[k][1],k==='y'?170:190);
+  const ST='ST(R0, counter)#1', LD='LD(counter, R0)#1';
+  if(m.goal) m.goal.forEach(([f,t],i)=>{ const F=f[0]==='A'?a:b, G=t[0]==='A'?a:b; follow(v,'g'+i,F,G,F.Y[f[1]==='1'?LD:ST]+(f[1]==='2'?9:0),G.Y[t[1]==='1'?LD:ST]-(m.goal.length>1&&t==='A2'&&m.goal[1][0]==='A2'?9:0),'acc',1); });
+  if(!m.goal&&/full/.test(m.v)) ['x','y'].forEach(k=>{ const inA=a.Y['signal('+k+')#1']!=null, F=inA?a:b, G=inA?b:a; follow(v,k,F,G,F.Y['signal('+k+')#1'],G.Y['wait('+k+')#1'],'lock'); });
+  W.ORD.forEach((od,i)=>{ if(i>=m.rows) return; const on=m.row===i; let past=0; if(on&&s) past=s.log.length;
+    v.push(raw('row'+i,810,84+i*76,420,64,rowHtml(i,{v:m.res[i]==null?'?':m.res[i],tone:on?'hot':m.want?(m.want(W.VAL[i])?'ok':'dim'):'plain'},past))); });
+  if(m.msg&&(!m.msgEnd||(s&&(W.stuck(s)||s.names.every(n=>W.finished(s,n)))))) v.push(note('ms',m.wide?40:40,540,m.wide?1190:730,m.msg,{tone:m.tone||'hot',h:46}));
+  return v;
+}
+const ord3=i=>runOf('3a.'+i,m=>{m.row=i}).concat([m=>{m.res[i]=W.VAL[i]}]);
+const init3=o=>({v:'3.bare',s:null,rows:6,res:W.VAL.slice(),row:null,...o});
+scene({id:'3a',short:'3A',label:'Problem 3 (A)',title:'Six orders, three results'}, ()=>init3({rows:0,res:[]}), [
+  {tag:'q',cap:'A adds 1 to a shared counter, B adds 2. The counter starts at 10. It should end at 13.', more:'LD copies memory into a register, ADDC adds a constant, ST copies the register back. Each process has its own R0.', do:[m=>{}]},
+  {tag:'q',cap:'Only loads and stores touch shared memory: A1, A2, B1, B2. That gives <b class="kacc">six</b> orders.', more:'Four steps in any order would be 24, but A1 comes before A2 and B1 before B2: 24 ÷ 2 ÷ 2 = 6.', dt:250, do:[1,2,3,4,5,6].map(n=>m=>{m.rows=n})},
+  {tag:'you',cap:'For each order: what is the final value of the counter?', more:'Keep three columns on paper: A’s R0, B’s R0, counter.', do:[m=>{}]},
+  {tag:'run',cap:'A1 A2 B1 B2: B loads after A has stored, so nothing is lost. <b class="kok">13</b>', dt:800, do:ord3(0)},
+  {tag:'run',cap:'A1 B1 A2 B2: both load 10. B stores last and covers A’s 11. <b class="kbad">12</b>', dt:800, do:ord3(1)},
+  {tag:'run',cap:'A1 B1 B2 A2: both load 10 again, but now A stores last. <b class="kbad">11</b>', dt:700, do:ord3(2)},
+  {tag:'run',cap:'B1 A1 B2 A2: who loads first does not matter. A stores last. <b class="kbad">11</b>', dt:600, do:ord3(3)},
+  {tag:'run',cap:'B1 A1 A2 B2: B stores last. <b class="kbad">12</b>', dt:600, do:ord3(4)},
+  {tag:'run',cap:'B1 B2 A1 A2: A loads after B has stored. <b class="kok">13</b>', dt:600, do:ord3(5)},
+  {tag:'ans',cap:'Two questions decide it: did both load <b>before</b> either stored? If so, who stored <b>last</b>?', more:'Not both: 13. Both, and B last: 10 + 2 = 12. Both, and A last: 10 + 1 = 11. This is a race condition.', do:[m=>{m.s=null;m.row=null;m.msg='no overlap: 13 · B stores last: 12 · A stores last: 11'}]}
+], view3);
+
+scene({id:'3b',short:'3B',label:'Problem 3 (B)',title:'Always 12'}, ()=>init3({}), [
+  {tag:'q',cap:'Add semaphores so that the counter <b>always</b> ends at 12, and every order that gives 12 stays possible.', more:'It is a puzzle: 12 is a wrong sum, but it is good practice in controlling an order exactly.', do:[m=>{m.want=x=>x===12}]},
+  {tag:'you',cap:'Which orders give 12? What do they have in common?', more:'Then turn what they share into arrows, and the arrows into semaphores.', do:[m=>{m.gaps=true}]},
+  {tag:'work',cap:'In both: B1 is before A2, and A2 is before B2. <b class="kacc">B1 ≺ A2 ≺ B2.</b> Two arrows.', more:'A must store between B’s load and B’s store. A1 may come before or after B1, so leave it free: forcing it would lose one of the two orders.', dt:900, do:[m=>{m.gaps=false;m.goal=[['B1','A2']]}, m=>{m.goal=[['B1','A2'],['A2','B2']]}]},
+  {tag:'work',cap:'One semaphore for each arrow, both start at 0: <b class="klock">signal</b> at the tail, <b class="klock">wait</b> at the head.', more:'x: B has loaded. y: A has stored.', do:[put('3b.full')]},
+  {tag:'run',cap:'A runs first and sleeps in wait(x) until B has loaded. Order A1 B1 A2 B2: <b class="kok">12</b>', dt:800, do:runOf('3b.r1',m=>{m.row=1})},
+  {tag:'run',cap:'B first: order B1 A1 A2 B2, also <b class="kok">12</b>. Both good orders are still possible.', dt:700, do:runOf('3b.r2',m=>{m.row=4})},
+  {tag:'trap',cap:'The trap: one semaphore for both arrows. B takes back <b>its own</b> signal, and A sleeps for ever.', more:'signal(s) does not say who it is for. Two different messages need two semaphores. The checker tried 352,947 placements of one semaphore (up to two calls in each gap): none works.', dt:800, do:runOf('3b.bad',m=>{m.row=null;m.msg='✗ A never stores: it is asleep for ever';m.msgEnd=true;m.tone='bad'})},
+  {tag:'ans',cap:'<b class="kok">x = 0, y = 0.</b> B: signal(x) after its load, wait(y) before its store. A: wait(x), store, signal(y).', more:'Common mistake: wait(x) before A’s load. It gives 12 too, but it forbids the order A1 B1 A2 B2.', do:[m=>{m.s=null;m.v='3b.full';m.row=null;m.msg='✓ always 12, in both orders';m.msgEnd=false;m.tone='ok'}]}
+], view3);
+
+scene({id:'3c',short:'3C',label:'Problem 3 (C)',title:'Never 13'}, ()=>init3({}), [
+  {tag:'q',cap:'Now the counter must <b>not</b> end at 13. Four orders are left, and all four must stay possible.', do:[m=>{m.want=x=>x!==13}]},
+  {tag:'you',cap:'When does 13 happen? Forbid exactly that, and nothing else.', do:[m=>{m.gaps=true}]},
+  {tag:'work',cap:'13 happens when one process stores before the other loads. So <b class="kacc">both loads come before both stores</b>.', more:'A1 ≺ B2 and B1 ≺ A2. The two arrows cross. A1 ≺ A2 and B1 ≺ B2 are already true.', dt:900, do:[m=>{m.gaps=false;m.goal=[['A1','B2']]}, m=>{m.goal=[['A1','B2'],['B1','A2']]}]},
+  {tag:'work',cap:'Each process says <b class="klock">“I have loaded”</b>, then waits to hear it from the other before it stores.', more:'x: A has loaded. y: B has loaded. Signal first, then wait. This meeting point is called a rendezvous.', do:[put('3c.full')]},
+  {tag:'run',cap:'A loads, signals, and sleeps before its store until B has loaded too. This run ends at <b class="kok">11</b>.', dt:750, do:runOf('3c.r1',m=>{m.row=2})},
+  {tag:'run',cap:'Another run ends at <b class="kok">12</b>. After the meeting point, either one may store last.', dt:700, do:runOf('3c.r2',m=>{m.row=4})},
+  {tag:'trap',cap:'The trap: “shared counter, so use a lock.” A lock gives <b class="kbad">13 every time</b>: the opposite.', more:'In a real program 13 is what you want, and the lock is the right tool. Here, read the question: which orders are allowed?', dt:650, do:runOf('3c.bad',m=>{m.row=0;m.msg='✗ always 13';m.msgEnd=true;m.tone='bad'})},
+  {tag:'ans',cap:'<b class="kok">x = 0, y = 0.</b> Signal right after your load, wait right before your store.', more:'Signal immediately after the load: later than that would delay the other process for no reason.', do:[m=>{m.s=null;m.v='3c.full';m.row=null;m.msg='✓ 11 or 12, never 13';m.msgEnd=false;m.tone='ok'}]},
+  {tag:'ex',cap:'“Everyone reads before anyone writes” is how a simulation or a game computes the next frame.', more:'Two threads each compute half of the new frame from the old one. If one writes too early, the other reads a mix of two frames. Libraries call this meeting point a barrier.', do:[m=>{m.mode='ex'}]}
+], m=>m.mode==='ex'?[box('f0',60,150,260,170,{title:'old frame',sub:'both threads read it'}), box('f1',430,96,290,120,{title:'thread 1',sub:'reads, computes the left half',tone:'pa'}), box('f2',430,260,290,120,{title:'thread 2',sub:'reads, computes the right half',tone:'pb'}),
+    box('fb',772,96,76,284,{title:'<span style="writing-mode:vertical-rl;font-size:22px;line-height:1.3">barrier</span>',tone:'lock'}), box('f3',900,150,320,170,{title:'new frame',sub:'written only when both have finished reading',tone:'ok'}),
+    arr('fa',[[324,210],[426,160]],{c:'muted',curve:'h'}), arr('fc',[[324,260],[426,315]],{c:'muted',curve:'h'}), arr('fd',[[724,156],[768,156]],{c:'pa'}), arr('fe',[[724,320],[768,320]],{c:'pb'}), arr('ff',[[852,235],[896,235]],{c:'ok'}),
+    code('fg',300,430,680,['pthread_barrier_wait(&amp;b);  // “I am here”, then wait'],{head:'C · POSIX',mark:['hot']})]:view3(m));
+
+/* ======================================================================================
+   PROBLEM 4
+   ====================================================================================== */
+const SEM4={S:[60,340],T:[500,340]};
+function view4(m){
+  const v=[], s=m.s, o={semAt:SEM4,lh:44,fs:21,gap:26,text:l=>l.replace('section ','code ')}, a=prog(v,m,'1',60,84,310,{...o,c:'pa',head:'Process P1'}), b=prog(v,m,'2',500,84,310,{...o,c:'pb',head:'Process P2'}), at={...a.at,...b.at};
+  const yo=id=>['A','B'].includes(id)?[a,a.Y['section '+id+'#1']]:[b,b.Y['section '+id+'#1']];
+  if(m.goal) m.goal.forEach(([f,t],i)=>{ const [F,y1]=yo(f),[G,y2]=yo(t); follow(v,'g'+i,F,G,y1,y2,m.gc||'acc',1); });
+  if(!m.goal&&m.links) m.links.forEach(k=>{ const inA=a.Y['signal('+k+')#1']!=null, F=inA?a:b, G=inA?b:a; follow(v,k,F,G,F.Y['signal('+k+')#1'],G.Y['wait('+k+')#1'],'lock'); });
+  semBox(v,m,'S',SEM4.S[0],SEM4.S[1],230); semBox(v,m,'T',SEM4.T[0],SEM4.T[1],230);
+  v.push(box('gl',850,84,370,m.gsub?170:130,{title:'<span style="font-size:'+(m.gtext.length>16?28:34)+'px">'+m.gtext+'</span>',sub:m.gsub,tone:'hot'}));
+  if(!s&&m.v==='4.bare'&&m.sketch){ // what is allowed, as a picture in time
+    v.push(txt('sk0',60,392,900,'what is allowed',{size:18,color:'muted'}), txt('r1',60,434,60,'P1',{color:'pa',weight:800,size:22}), txt('r2',60,500,60,'P2',{color:'pb',weight:800,size:22}));
+    m.sketch.forEach((q,i)=>{ if(q==='|') return; const [id,x]=q; v.push(box('sk'+i,x,/[AB]/.test(id)?422:488,120,56,{title:id,tone:/[AB]/.test(id)?'pa':'pb'})); });
+    (m.bars||[]).forEach(([x,t,w],i)=>v.push(t?txt('sb'+i,x,466,w||60,t,{size:22,weight:700,color:'muted',align:'center'}):box('sb'+i,x,412,4,142,{tone:'rail'})));
+  }
+  if(s){ v.push(txt('r1',60,434,60,'P1',{color:'pa',weight:800,size:22}), txt('r2',60,500,60,'P2',{color:'pb',weight:800,size:22}), box('l1',120,448,900,4,{tone:'rail'}), box('l2',120,514,900,4,{tone:'rail'}), txt('tm',1035,474,180,'time →',{size:20,color:'muted'}));
+    s.log.forEach((id,i)=>{ const p=/[AB]/.test(id)?'P1':'P2'; v.push(box('bl'+id,130+i*220,p==='P1'?422:488,210,56,{title:id,tone:p==='P1'?'pa':'pb',from:at[p]})); }); }
+  if(m.msg&&(!s||W.stuck(s)||s.pc.P1+s.pc.P2>=(m.after||0))) v.push(note('ms',850,280,370,m.msg,{tone:m.tone||'hot',h:80}));
+  return v;
+}
+const ini4=(t,sub,sketch,bars)=>()=>({v:'4.bare',s:null,gtext:t,gsub:sub,sketch,bars});
+scene({id:'4a',short:'4A',label:'Problem 4 (A)',title:'P1 before P2'}, ini4('B ≺ C','P1 finishes before P2 begins',[['A',130],['B',260],['C',410],['D',540]],[[393,'']]), [
+  {tag:'q',cap:'P1 runs A then B; P2 runs C then D; each once. Make sure that B finishes before C begins.', more:'a ≺ b is read “a precedes b”.', do:[m=>{m.goal=[['B','C']]}]},
+  {tag:'you',cap:'Which starting value? Where do the calls go?', do:[m=>{m.gaps=true}]},
+  {tag:'bad',cap:'Without a semaphore, the scheduler may run C long before B.', dt:750, do:runOf('4a.bad',m=>{m.msg='✗ C ran before B';m.tone='bad';m.after=3})},
+  {tag:'work',cap:'One arrow, one semaphore that starts at 0. <b class="klock">signal(S)</b> after B, <b class="klock">wait(S)</b> before C.', more:'Put the call right at the end of the arrow: signal at its tail, wait at its head.', do:[m=>{m.msg='';m.s=null;m.v='4.bare';m.goal=[['B','C']]},put('4a.full',m=>{m.links=['S']})]},
+  {tag:'run',cap:NM('P2')+' runs first, finds S = 0 and sleeps. It wakes when B is done.', dt:850, do:runOf('4a.good')},
+  {tag:'trap',cap:'The trap: starting at 1. The first wait() passes at once, and <b class="kbad">C runs before B</b>.', more:'The starting value counts what has already happened. B has not happened: 0.', dt:900, do:runOf('4a.wrong',m=>{m.msg='✗ C ran before A and B';m.tone='bad';m.after=3})},
+  {tag:'ans',cap:'<b class="kok">S = 0.</b> P1: A, B, signal(S). P2: wait(S), C, D.', do:[m=>{m.s=null;m.v='4a.full';m.msg='✓ always A B C D';m.tone='ok'}]}
+], view4);
+scene({id:'4b',short:'4B',label:'Problem 4 (B)',title:'Never at the same time'}, ini4('D ≺ A or B ≺ C','no overlap, either one may go first',[['A',130],['B',256],['C',398],['D',524],['C',726],['D',852],['A',994],['B',1120]],[[385,''],[655,'or',60],[981,'']]), [
+  {tag:'q',cap:'Now either process may go first, but the two must never overlap.', do:[m=>{}]},
+  {tag:'you',cap:'Is this an order, a count or a lock?', do:[m=>{m.gaps=true}]},
+  {tag:'work',cap:'“Not at the same time, either order” is mutual exclusion: <b class="kacc">a lock</b>. So S starts at <b class="klock">1</b>.', more:'We cannot draw one arrow, because we do not know who comes first. The whole of A–B is one critical section, and the whole of C–D the other.', do:[m=>{m.gaps=false},put('4b.full')]},
+  {tag:'run',cap:NM('P1')+' gets in first. '+NM('P2')+' sleeps until P1 signals.', dt:800, do:runOf('4b.r1')},
+  {tag:'run',cap:NM('P2')+' first: just as good. The lock does not care who wins.', dt:700, do:runOf('4b.r2')},
+  {tag:'trap',cap:'The trap: starting at 0, as in part (A). Both sleep at their first line: <b class="kbad">deadlock</b>.', more:'Each could only be woken by a signal from the other, and neither can reach its signal.', dt:900, do:runOf('4b.wrong',m=>{m.msg='✗ nobody can ever start';m.tone='bad'})},
+  {tag:'ans',cap:'<b class="kok">S = 1.</b> Both processes: wait(S) before the first section, signal(S) after the last.', more:'(A) and (B) use almost the same calls. The starting value makes the difference: 0 forces an order, 1 makes a lock.', do:[m=>{m.s=null;m.v='4b.full';m.msg='✓ A B C D or C D A B';m.tone='ok'}]}
+], view4);
+scene({id:'4c',short:'4C',label:'Problem 4 (C)',title:'Meet in the middle'}, ini4('A ≺ D and C ≺ B','both first sections before both second ones',[['A',130],['C',210],['B',420],['D',370]],[[350,'']]), [
+  {tag:'q',cap:'Both first sections, A and C, must finish before <b>either</b> second section begins.', do:[m=>{m.goal=[['A','D'],['C','B']]}]},
+  {tag:'you',cap:'Two arrows that cross. How many semaphores, and in which order do the calls go?', do:[m=>{m.gaps=true}]},
+  {tag:'work',cap:'One semaphore for each arrow, both start at 0. S says “A is done”, T says “C is done”.', more:'A–C and B–D may still run in either order, or at the same time: nobody asked for more.', dt:900, do:[m=>{m.gaps=false},put('4c.full',m=>{m.links=['S','T']})]},
+  {tag:'run',cap:'Each process <b class="klock">signals first, then waits</b>. '+NM('P1')+' arrives early and sleeps until C is done.', dt:850, do:runOf('4c.good')},
+  {tag:'trap',cap:'The trap: both wait first, then signal. Each waits for a signal the other has not sent. <b class="kbad">Deadlock.</b>', more:'If only one of them waits first, it still works. Signal first in both and you never need to think about it.', dt:950, do:runOf('4c.wrong',m=>{m.links=null;m.msg='✗ both asleep: neither can signal';m.tone='bad'})},
+  {tag:'ans',cap:'<b class="kok">S = 0, T = 0.</b> P1: A, signal(S), wait(T), B. P2: C, signal(T), wait(S), D.', more:'It is the same answer as Problem 3 (C): A and C are the loads, B and D are the stores.', do:[m=>{m.s=null;m.v='4c.full';m.links=['S','T'];m.msg='✓ this is a rendezvous';m.tone='ok'}]},
+  {tag:'ex',cap:'Two players press <b>Ready</b>: the game starts for both only when both have pressed it.', more:'Signal “I am ready”, then wait for the other. If both screens waited first, the match would never start.', do:[m=>{m.mode='ex'}]}
+], m=>m.mode==='ex'?[code('g1',100,130,460,['load_level();','sem_post(&amp;ready1);   // I am ready','sem_wait(&amp;ready2);   // are you?','start_match();'],{head:'player 1',mark:['','hot','hot','']}), code('g2',720,130,460,['load_level();','sem_post(&amp;ready2);   // I am ready','sem_wait(&amp;ready1);   // are you?','start_match();'],{head:'player 2',mark:['','hot','hot','']}),
+    arr('ga',[[564,206],[716,236]],{c:'pa',curve:'h'}), arr('gb',[[716,206],[564,236]],{c:'pb',curve:'h'}), txt('gt',60,380,1160,'load_level() is A and C; start_match() is B and D',{size:22,color:'muted',align:'center'})]:view4(m));
+
+/* ======================================================================================
+   PROBLEM 5
+   ====================================================================================== */
+const SEM5={SU:[285,150],L:[290,394],SL:[492,262]};
+const STAIRS=(()=>{ let d='M0 126 H130'; for(let i=0;i<5;i++) d+=' v28 h24'; d+=' H410'; for(let i=0;i<5;i++) d+=' v28 h24'; d+=' H605'; return '<svg viewBox="0 0 605 420" width="605" height="420" style="overflow:visible"><path d="'+d+' V430 H0 Z" fill="var(--s3)" opacity=".55"/><path d="'+d+'" fill="none" stroke="var(--ink)" stroke-width="4" stroke-linejoin="round"/>'+
+  '<g font-family="var(--sans)" font-weight="700" font-size="17" fill="var(--muted)"><text x="4" y="150">upper floor</text><text x="14" y="222">upper flight SU</text><text x="255" y="290">landing L</text><text x="322" y="394">lower flight SL</text><text x="528" y="428">lower floor</text></g></svg>'; })();
+const PERSON=(n,c,z)=>'<svg viewBox="0 0 40 52" width="40" height="52"><circle cx="20" cy="9" r="8" fill="'+(z?C.bad:C[c])+'"/><rect x="4" y="19" width="32" height="32" rx="9" fill="'+(z?C.bad:C[c])+'"/><text x="20" y="40" text-anchor="middle" font-family="var(--sans)" font-weight="800" font-size="14" fill="var(--panel)">'+n+'</text></svg>';
+function view5(m){
+  const v=[raw('stairs',35,84,605,440,STAIRS)], s=m.s, o={semAt:SEM5,lh:36,fs:15.5,gap:26,tw:34,tr:-8};
+  prog(v,m,'Down',655,76,285,{...o,c:'pa',head:'Down()'}); prog(v,m,'Up',950,76,285,{...o,c:'pb',head:'Up()'});
+  for(const k in SEM5) semBox(v,m,k,SEM5[k][0],SEM5[k][1],k==='L'?165:148);
+  const cnt={}, names=s?s.names:['D1','D2','D3','U1'];
+  names.forEach(n=>{ const up=n[0]==='U', at=s?s.at[n]:'start', key=at+(at==='start'||at==='out'?up:''), j=cnt[key]=(cnt[key]||0); cnt[key]++;
+    const p=at==='start'?(up?[596,440-6]:[118-j*42,158]):at==='SU'?[208,228]:at==='L'?[298+j*46,298]:at==='SL'?[488,368]:up?[38+j*42,70]:[592-j*42,498];
+    if(at==='out'&&!up) p[1]=536;
+    v.push(raw('pp'+n,p[0],p[1],40,52,PERSON(n,COL[n],s&&W.asleep(s,n)),{z:5})); });
+  if(names.some(n=>n[0]==='U'&&s&&s.at[n]==='out')) v.push(txt('arU',84,86,100,'arrived',{size:17,color:'muted'}));
+  if(names.some(n=>n[0]==='D'&&s&&s.at[n]==='out')) v.push(txt('arD',400,552,95,'arrived',{size:17,color:'muted',align:'right'}));
+  if(s&&W.stuck(s)) v.push(arr('w1',[[400,292],[484,372]],{c:'bad',dash:1,curve:'h'}), arr('w2',[[500,362],[444,306]],{c:'bad',dash:1}), note('ms',655,512,580,'✗ landing waits for SL, SL waits for landing',{tone:'bad'}));
+  else if(m.msg&&(!m.msgEnd||(s&&s.names.every(n=>W.finished(s,n))))) v.push(note('ms',655,512,580,m.msg,{tone:m.tone||'ok'}));
+  return v;
+}
+scene({id:'5',short:'5',label:'Problem 5',title:'People on the stairs'}, ()=>({v:'5.bare',s:null}), [
+  {tag:'q',cap:'Two flights of stairs with a landing between them. People go down and up at the same time.', more:'Nobody turns back. People may stop on the landing, never on a flight.', dt:700, do:runOf('5.look')},
+  {tag:'q',cap:'The rules: <b>one</b> person on each flight, at most <b>three</b> on the landing, and no deadlock.', more:'Three semaphores: SU for the upper flight, L for the landing, SL for the lower flight. Constrain people as little as possible.', do:[m=>{m.s=null}]},
+  {tag:'you',cap:'Choose SU, L and SL, then add the calls to Down() and Up().', more:'Test your answer with several people in each direction at the same time.', do:[m=>{m.gaps=true}]},
+  {tag:'work',cap:'“At most K” is a <b class="kacc">count</b>: the starting value is the number of free places. <b class="klock">SU = 1, L = 3, SL = 1.</b>', dt:900, do:[m=>{m.gaps=false;m.v='5.bare'}, m=>{m.v='5.naive';m.hide=true;m.prev=null}]},
+  {tag:'work',cap:'First idea: get the next place, step onto it, then free the place you left.', more:'Down(): the flight, then the landing, then the next flight. Up() is the mirror image.', do:[m=>{m.hide=false;m.v='5.bare'},put('5.naive')]},
+  {tag:'run',cap:'One person each way: they pass each other on the landing. It looks right.', dt:550, do:runOf('5.ok',m=>{m.msg='✓ both arrive';m.msgEnd=true})},
+  {tag:'trap',cap:'Now three people go down and stop on the landing, and '+NM('U1')+' starts up. <b class="kbad">Deadlock.</b>', more:'D1, D2 and D3 fill the landing and wait for the lower flight. U1 stands on the lower flight and waits for the landing. With only three people it can never happen, so small tests pass.', dt:420, do:runOf('5.dead',m=>{m.msg=''})},
+  {tag:'work',cap:'U1 stepped onto a flight with nowhere to go. So <b class="kacc">book a place on the landing before you leave the floor</b>.', more:'wait(L) moves to the top. Whoever is on a first flight already has a place on the landing, so that flight always becomes free again.', dt:900, do:[m=>{m.s=null;m.prev=null;m.v='5.naive'},put('5.full')]},
+  {tag:'run',cap:'The same crowd: '+NM('U1')+' sleeps on the lower floor and blocks nobody. Everyone arrives.', more:'When D1 steps onto the lower flight it signals L, and U1 gets the place.', dt:420, do:runOf('5.good',m=>{m.msg='✓ all four arrive';m.msgEnd=true})},
+  {tag:'trap',cap:'A second trap: wait(L) early, but <b>after</b> the flight. U1 holds the empty flight while it waits. <b class="kbad">Deadlock again.</b>', more:'Holding one thing while you wait for another is what makes the cycle. Take L first, then the flight.', dt:420, do:runOf('5.wrong',m=>{m.msg=''})},
+  {tag:'ans',cap:'<b class="kok">SU = 1, L = 3, SL = 1</b>, and wait(L) before the first flight, in both directions.', more:'For half the marks: one semaphore for the whole staircase. Both directions must then use the same one, or book both flights before they start, in the same order.', do:[m=>{m.s=null;m.v='5.full';m.prev=null;m.msg='✓ tried with five down and five up, in every order';m.msgEnd=false;m.tone='ok'}]},
+  {tag:'ex',cap:'Trains on a single track: a train may leave only when a platform is free at the next station.', more:'The single track is the flight, the platforms are the landing. The same rule in software: reserve the memory for the answer before you send the request.', do:[m=>{m.mode='ex'}]}
+], m=>{
+  if(m.mode==='ex') return [box('t1',60,200,250,190,{title:'Station A',sub:'the train waits here'}), box('t2',970,200,250,190,{title:'Station B',sub:'3 platforms',tone:'lock'}), box('t3',316,290,648,8,{tone:'rail'}), box('t4',90,330,190,44,{title:'train 7',tone:'pa',fs:20}),
+    ...[0,1,2].map(i=>box('tp'+i,995,290+i*32,200,26,{title:i<2?'occupied':'free',tone:i<2?'done':'ok',fs:15})), pill('t5',430,220,'single track: one train at a time'), txt('t6',330,330,620,'first book a platform at B, then take the track',{size:24,weight:700,align:'center',color:'acc'}),
+    txt('t7',60,450,1160,'A train stopped on the track with no platform to go to would block every other train: the person on the stairs.',{size:21,color:'muted',align:'center'})];
+  if(m.hide){ const k={...m,v:'5.bare'}; const v=view5(k).filter(q=>!/^sem/.test(q.k)); for(const n in SEM5) semBox(v,m,n,SEM5[n][0],SEM5[n][1],n==='L'?165:148); return v; }
+  return view5(m); });
+
+/* ======================================================================================
+   PROBLEM 6
+   ====================================================================================== */
+scene({id:'6a',short:'6A',label:'Problem 6 (A)',title:'The value for a lock'}, ()=>({v:'6a.1',s:null,res:{},hidden:true}), [
+  {tag:'q',cap:'One semaphore S gives <b class="kacc">mutual exclusion</b> on a shared buffer. What is its starting value?', do:[m=>{}]},
+  {tag:'you',cap:'Try 0, 1 and 2 in your head. What happens with each?', do:[m=>{}]},
+  {tag:'bad',cap:'S = 0: the first wait() already sleeps. <b class="kbad">Nobody ever gets in.</b>', dt:800, do:runOf('6a.r0',m=>{m.hidden=false}).concat([m=>{m.res[0]='✗ nobody enters'}])},
+  {tag:'bad',cap:'S = 2: two processes are inside together. <b class="kbad">No mutual exclusion.</b>', dt:900, do:runOf('6a.r2').concat([m=>{m.res[2]='✗ two inside'}])},
+  {tag:'run',cap:'S = 1: exactly one gets in, and each signal lets the next one go.', dt:750, do:runOf('6a.r1').concat([m=>{m.res[1]='✓ one at a time'}])},
+  {tag:'ans',cap:'<b class="kok">S = 1.</b> The starting value is how many may be inside at the same time.', do:[m=>{}]}
+], m=>{
+  const v=[], s=m.s, r=prog(v,m,'X',850,130,370,{lh:46,fs:21,c:'acc',head:'every process'});
+  v.push(box('room',430,96,340,300,{title:'shared buffer',top:1,tone:s&&s.bad?'zbad':'zok'}), sem('semS',60,96,'S',m.hidden?'?':(s?s.sem.S:1),{w:290,h:70,tone:'plain',sub:s&&s.queue.length?'<b style="color:var(--bad)">'+s.queue.join(', ')+' asleep</b>':''}));
+  ['P1','P2','P3'].forEach((p,i)=>{ const inn=s&&s.inside.includes(p), k=inn?s.inside.indexOf(p):0, done=s&&W.finished(s,p);
+    v.push(box('q'+p,inn?465+k*140:done?280:80,inn?210:200+i*68,130,56,{title:p,tone:s&&W.asleep(s,p)?'bad':inn&&s.bad?'bad':COL[p],z:3})); });
+  v.push(txt('ql',80,410,130,'outside',{size:17,color:'muted',align:'center'}));
+  [0,1,2].forEach(i=>v.push(box('rs'+i,130+i*350,450,320,100,{title:'S = '+i,sub:'<b style="font-size:19px">'+(m.res[i]||'?')+'</b>',tone:m.res[i]?(i===1?'ok':'bad'):'plain'})));
+  return v;
+});
+
+const G6={P1:[105,255],P3:[535,255],P2:[105,500],s1:[320,120],s2:[320,390],s3:[535,500]};
+function edge(from,to){ const [x1,y1]=G6[from],[x2,y2]=G6[to], L=Math.hypot(x2-x1,y2-y1), ux=(x2-x1)/L, uy=(y2-y1)/L;
+  const cut=n=>n[0]==='P'?50:Math.min(Math.abs(ux)>.001?74/Math.abs(ux):1e9,Math.abs(uy)>.001?42/Math.abs(uy):1e9), a=cut(from), b=cut(to)+4; return [[x1+ux*a,y1+uy*a],[x2-ux*b,y2-uy*b]]; }
+function view6(m){
+  const v=[], s=m.s, o={lh:36,fs:17,tw:38}, X={1:620,2:830,3:1040};
+  for(const t of [1,2,3]) prog(v,m,''+t,X[t],76,196,{...o,c:['pa','pb','pt'][t-1],head:'P'+t});
+  const sems=W.V[m.v].sems, dead=s&&W.stuck(s);
+  for(const k of ['s1','s2','s3']){ const val=s?s.sem[k]:sems[k]; v.push(box('g'+k,G6[k][0]-70,G6[k][1]-38,140,76,{title:'<span style="font-family:var(--mono)">'+k+' = '+val+'</span>',sub:k==='s1'&&sems.s1===2?'starts at 2':'',tone:val?'lock':'plain'})); }
+  for(const p of ['P1','P2','P3']) v.push(circ('g'+p,G6[p][0],G6[p][1],44,p,{fs:26,tone:s&&W.asleep(s,p)?'bad':s&&W.finished(s,p)?'ok':COL[p],sub:s&&W.finished(s,p)?'done':''}));
+  if(s) for(const p of s.names){ for(const k in s.held[p]) if(s.held[p][k]>0) v.push(arr('h'+p+k,edge(k,p),{c:'lock',wd:5})); if(s.zz[p]) v.push(arr('w'+p+s.zz[p],edge(p,s.zz[p]),{c:'bad',dash:1})); }
+  v.push(txt('lg',40,66,195,'<span class="klock">━▶</span> holds<br><span class="kbad">╍▶</span> waits for',{size:16,color:'muted'}));
+  if(m.order) [1,2,3].slice(0,m.order).forEach(t=>{ const w=W.V[m.v].code[t].filter(l=>/^wait/.test(l)).map(l=>l.slice(5,-1)), up=w.join()===w.slice().sort().join(); v.push(box('or'+t,X[t],402,196,64,{title:'<span style="font-family:var(--mono)">'+w.join(' → ')+'</span>',fs:18,sub:up?'':'goes back to s1',tone:up?'ok':'bad'})); });
+  if(s&&s.out.length) v.push(txt('ol',620,488,90,'printed:',{size:19,color:'muted'}), ...s.out.map((q,i)=>letter('d'+i,720+i*52,478,q.ch,COL[q.by],{s:44,fs:24})));
+  if(m.msg&&(!m.msgEnd||(s&&(dead||s.names.every(n=>W.finished(s,n)))))) v.push(note('ms',610,534,630,m.msg,{tone:m.tone||'ok'}));
+  return v;
+}
+const reset6=(v,o)=>m=>{ m.s=null; m.v=v; m.order=0; m.msg=''; m.msgEnd=false; Object.assign(m,o||{}); };
+scene({id:'6b1',short:'6B-1',label:'Problem 6 (B), set 1',title:'Can it deadlock?'}, ()=>({v:'6b1',s:null}), [
+  {tag:'q',cap:'Three processes, three semaphores that all start at 1. Is there an order in which everyone sleeps for ever?', more:'YES means: at least one unlucky order exists. NO means: none does.', do:[m=>{}]},
+  {tag:'you',cap:'YES, NO, or can’t tell? Write down the order in which each process takes its semaphores.', do:[m=>{}]},
+  {tag:'work',cap:'Read only the wait() lines, from top to bottom. Does everyone climb in the <b class="kacc">same order</b>?', dt:700, do:[1,2,3].map(n=>m=>{m.order=n})},
+  {tag:'work',cap:'Yes: s1, then s2, then s3; '+NM('P2')+' just starts at s2. Nobody goes back, so <b class="kok">no cycle can close</b>.', more:'Look at the process that holds the highest semaphore taken so far. Anything it still needs is higher, so it is free: that process can always go on, finish and signal.', do:[m=>{m.msg='everyone climbs: s1 → s2 → s3'}]},
+  {tag:'run',cap:'Mix them as badly as you like: some sleep for a while, but one can always go on.', dt:650, do:runOf('6b.r1',m=>{m.msg='✓ everyone finishes';m.msgEnd=true})},
+  {tag:'ans',cap:'<b class="kok">NO, it cannot deadlock.</b> Everyone takes the semaphores in the same order.', do:[m=>{m.s=null;m.msgEnd=false;m.msg='NO: one common order'}]}
+], view6);
+scene({id:'6b2',short:'6B-2',label:'Problem 6 (B), set 2',title:'One process changes its order'}, ()=>({v:'6b2',s:null}), [
+  {tag:'q',cap:'Only '+NM('P3')+' has changed: it now takes s2, s3, and then s1.', do:[m=>{}]},
+  {tag:'you',cap:'Can it deadlock now?', do:[m=>{}]},
+  {tag:'work',cap:NM('P1')+' takes s1 before s2. '+NM('P3')+' takes s2 before s1. <b class="kbad">Opposite orders</b>: look for a cycle there.', more:'Opposite orders are a warning, not yet a proof. The proof is a schedule.', dt:600, do:[1,2,3].map(n=>m=>{m.order=n})},
+  {tag:'run',cap:'Stop each one after it has taken what the other needs. '+NM('P1')+' has s1, '+NM('P3')+' has s2: <b class="kbad">a cycle</b>.', more:'P1 waits for s2, held by P3. P3 waits for s1, held by P1. P2 is not in the cycle, but it needs s2, so it sleeps for ever too.', dt:1000, do:runOf('6b.r2',m=>{m.order=0;m.msg='✗ P1 → s2 → P3 → s1 → P1';m.msgEnd=true;m.tone='bad'})},
+  {tag:'run',cap:'With luck it works: one after the other, everyone finishes. <b class="kacc">“Can” does not mean “will”.</b>', more:'That is why deadlocks survive testing and appear later, on a busy day.', dt:350, do:runOf('6b.luck',m=>{m.msg='✓ this time';m.msgEnd=true;m.tone='ok'})},
+  {tag:'ans',cap:'<b class="kbad">YES, it can deadlock.</b> One order is enough: P1 takes s1, P3 takes s2 and s3.', more:'The fix: give P3 its old order back, s1, s2, s3.', do:[m=>{m.s=null;m.order=3;m.msgEnd=false;m.msg='YES: s1 and s2 are taken in opposite orders';m.tone='bad'}]}
+], view6);
+scene({id:'6b3',short:'6B-3',label:'Problem 6 (B), set 3',title:'Two units of s1'}, ()=>({v:'6b3',s:null}), [
+  {tag:'q',cap:'The same programs, but now <b class="klock">s1 starts at 2</b>.', do:[m=>{}]},
+  {tag:'you',cap:'P3 still goes back to s1. Can it deadlock?', do:[m=>{}]},
+  {tag:'work',cap:'Who uses s1? Only '+NM('P1')+' and '+NM('P3')+'. There are two units for two processes: <b class="kok">wait(s1) never sleeps</b>.', more:'A wait() that never sleeps cannot be part of a cycle. Cross it out, and what is left is s2 → s3, the same order for all.', do:[m=>{m.msg='2 users, 2 units: nobody ever waits for s1'}]},
+  {tag:'run',cap:'Try the order that broke set 2. This time '+NM('P3')+' gets the second unit of s1 and goes on.', dt:900, do:runOf('6b.r3',m=>{m.msg='✓ everyone finishes';m.msgEnd=true})},
+  {tag:'trap',cap:'The trap: “opposite orders, so YES.” Check first that somebody can really <b>sleep</b> there.', more:'And “can’t tell” is never the answer here: the programs are given, so we can try every order.', do:[m=>{m.s=null;m.order=3;m.msgEnd=false;m.msg='opposite order, but wait(s1) never sleeps'; m.tone='lock'}]},
+  {tag:'ans',cap:'<b class="kok">NO, it cannot deadlock.</b> Set 1: NO · set 2: YES · set 3: NO', do:[m=>{m.msg='NO: s1 is never a reason to wait';m.tone='ok'}]},
+  {tag:'ex',cap:'The Linux kernel checks this for its own locks, while it runs.', more:'The tool is called lockdep. It records the order in which locks are taken and warns as soon as it sees two opposite orders, even if no deadlock has happened yet.', do:[m=>{m.mode='ex'}]}
+], m=>m.mode==='ex'?[code('z1',140,120,1000,['WARNING: possible circular locking dependency detected','task 1 holds  (&amp;s1)  and is trying to acquire  (&amp;s2)','but it has seen before:  (&amp;s2)  -&gt;  (&amp;s1)'],{head:'the kernel log (shortened)',mark:['bad','','']}),
+    box('z2',140,330,480,150,{title:'You, on paper',sub:'write the order of the waits, and look for two opposite ones',tone:'pa'}), box('z3',660,330,480,150,{title:'lockdep, in the kernel',sub:'records every order it sees, and looks for two opposite ones',tone:'ok'})]:view6(m));
+
+/* ======================================================================================
+   CLOSING
+   ====================================================================================== */
+const KEY=[['1','1','spaces = 50, pairs = 0, lock = 1','the lock only for the machines'],['2a','2A','NO · YES · YES','LEHO, HLOE, LOL'],['2b','2B','a = 1, b = 0, c = 0','signal(b) twice, wait(c) twice'],['3a','3A','13 12 11 · 11 12 13','the last store wins'],['3b','3B','B1 ≺ A2 ≺ B2','x = 0, y = 0'],['3c','3C','both load, then store','x = 0, y = 0: a rendezvous'],
+  ['4a','4A','S = 0','signal after B, wait before C'],['4b','4B','S = 1','a lock around each process'],['4c','4C','S = 0, T = 0','signal first, then wait'],['5','5','SU = 1, L = 3, SL = 1','wait(L) before the first flight'],['6a','6A','S = 1','one inside at a time'],['6b1','6B','NO · YES · NO','one order, a cycle, two units']];
+scene({id:'end',title:'What to remember'}, ()=>({s:0,n:0}), [
+  {cap:'All the answers on one page. Click one to see how we got there.', dt:80, do:[4,8,12].map(n=>m=>{m.n=n})},
+  {cap:'Check yourself: close your notes and answer these four.', dt:450, do:[1,2,3,4].map(n=>m=>{m.s=1;m.n=n})},
+  {cap:'Next: turn problems 1 and 2 into running programs, or play against the checker.', more:'Activity 5 asks for both programs, before and after. Semaphore Quest has new puzzles of similar kinds.', do:[m=>{m.s=2}]}
+], m=>{
+  if(m.s===0) return KEY.slice(0,m.n).map(([id,t,a,b],i)=>card('ky'+i,50+(i%4)*298,72+Math.floor(i/4)*170,284,156,T('PROBLEM '+t,'<span style="font-size:21px">'+a+'</span>'),b,()=>goTo(id)));
+  if(m.s===1) return [['What does the starting value of a semaphore count? Say it in one sentence.','method'],['A process must wait for three events. How many calls to wait(), and which starting value?','2 (B)'],['Two processes must meet. Why do both signal before they wait?','4 (C)'],['How do you show that a set of processes can deadlock? And that it cannot?','6 (B)']].slice(0,m.n)
+    .flatMap(([q,w],i)=>[circ('cn'+i,110,140+i*116,34,''+(i+1),{tone:'ok',fs:28}), box('cq'+i,170,96+i*116,850,92,{title:q,left:1,fs:23}), note('cw'+i,1040,116+i*116,180,'see '+w)]);
+  return [link('l1',90,150,340,150,'../../index.html#view/lectures/class-activity/class-activity5.md','Activity 5 ↗','problems 1 and 2 as real programs'), link('l2',470,150,340,150,'semaphore-quest.html','Semaphore Quest ↗','new puzzles of similar kinds'), link('l3',850,150,340,150,'semaphores-lesson.html','The lesson again ↗','semaphores from the first idea'),
+    raw('cr',240,400,800,110,'<div class="credit">Problems adapted from the Synchronization Worksheet of MIT OpenCourseWare 6.004 Computation Structures, Spring 2017 (<a href="https://ocw.mit.edu/terms" target="_blank" rel="noopener">ocw.mit.edu/terms</a>), CC BY-NC-SA 4.0.<br><a href="../class-activity/semaphore%20and%20deadlock%20worksheet.pdf" target="_blank" rel="noopener">Open the worksheet (PDF)</a></div>')];
+});
+startLesson();
+</script>
+</body>
+</html>
