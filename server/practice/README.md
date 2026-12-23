@@ -254,6 +254,11 @@ From **Quiz Board → Create test**, choose the private bank, review the sample 
 Phnom Penh time. Choose a fixed variant to preview it or leave random assignment enabled. Set the minutes and
 marks per question, then schedule. A new session gives everyone a fresh attempt.
 
+Under **Questions**, choose how many questions of each type the paper has (0 to 3) and the marks for each one. 0 leaves
+the type out. The first question of a type is the variant's own. The others come from the next variants, without
+repeats (`testrooms.pools`), so a bank needs no change. **Monitor & mark → Edit questions** changes the counts and
+marks until the first student starts. The duration does not change with the number of questions: set it yourself.
+
 Open **Monitor & mark → Edit schedule** to change the opening time before the first student starts.
 You can change the closing time and duration until the room closes. Duration is measured from each student's
 original start. Shortening the test can end attempts immediately. Review the warning before saving.
@@ -268,6 +273,10 @@ student through the fullscreen quiz gateway. Each attempt ends at the earlier of
 close. Reopening the page resumes the same attempt. The gateway's practice lock and wait apply. Only answers
 saved by the server before the deadline count. The interface shows save status and asks before final submission.
 
+Fields with `options` are answered with tiles (`app/quiz/test-answers.js`): drag, tap or keyboard. Fields labelled
+`Gap N` drop into the `[N]` markers of the code, a question whose fields all share the same two options becomes two boxes,
+and any other list becomes a slot. The stored answer is still the option's text. Fields without options are typed.
+
 Use **Monitor & mark** to follow the roster. Open a finished paper to grade its written responses and leave
 feedback. Each objective field has equal weight within its question. Automatic question scores are rounded to
 two decimals. Blank responses earn zero. Written marks use half-point steps. **Release results** is available
@@ -279,7 +288,7 @@ Test scores are separate from practice XP and do not change course grade weights
 
 Copy the private question bank from `server/practice/private/tests/semaphores.py` to the same location in the
 server checkout over the course's private transfer channel. Git deliberately excludes this folder. Keep it off
-static hosting. Use the existing practice-enabled `examctl install` configuration and restart the presence API.
+static hosting. Update the server before the pages: an older server ignores the question counts. Use the existing practice-enabled `examctl install` configuration and restart the presence API.
 The installer copies `testrooms.py` and installs private banks under `/opt/itc-os-exam/practice/private/tests`
 with the same restricted permissions as game keys. Publish the updated portal assets including `quiz-test.html`.
 The quiz gateway and roster are shared with the games.

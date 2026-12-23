@@ -19,6 +19,37 @@
         return {minutes:Number($('minutes').value),opens_at:time('open',s.opens_at),closes_at:time('closing-time',s.closes_at)};
     }
 
+    /* How many questions of each type, and the marks for each. An older server sends no pools: marks only. */
+    function questionFields(t, each, counts) {
+        return '<div class="row"><h2>Questions</h2><b class="push" id="total" role="status"></b></div><div class="setup">' +
+            t.samples[0].map((q,i) => '<fieldset class="qset"><legend>' + esc(q.title) + '</legend>' +
+                (t.pools ? '<label>Questions<select class="input" id="n' + i + '">' +
+                    [0,1,2,3].filter(n => t.pools.every(p => p[i].length >= n)).map(n =>
+                        '<option' + (n === counts[i] ? ' selected' : '') + '>' + n + '</option>').join('') + '</select></label>' : '') +
+                '<label>Marks each' + input('number','q'+i,each[i],'min="1" max="100"') + '</label></fieldset>').join('') + '</div>' +
+            (t.pools ? '<p class="hint">Choose 0 to leave a type out. Extra questions of one type use different values.</p>' : '');
+    }
+    function readQuestions(t) {
+        const types = t.samples[0].map((q,i) => i);
+        const counts = t.pools && types.map(i => Number($('n'+i).value));
+        // A type left out keeps a valid mark, even if its box was emptied first.
+        const marks = types.map(i => Number($('q'+i).value) || (counts && !counts[i] ? t.samples[0][i].marks : 0));
+        return counts ? {marks, counts} : {marks};
+    }
+    function paperOf(t, variant, {marks, counts}) {
+        const pools = t.pools ? t.pools[variant-1] : t.samples[variant-1].map(q => [q]);
+        return pools.flatMap((pool,i) => pool.slice(0, counts ? counts[i] : 1).map(q => ({...q,marks:marks[i]})));
+    }
+    function showQuestions(t, variant) {
+        const chosen = readQuestions(t), paper = paperOf(t, variant, chosen);
+        (chosen.counts || []).forEach((n,i) => { $('q'+i).disabled = !n; });
+        $('total').textContent = paper.length ? paper.length + (paper.length === 1 ? ' question · ' : ' questions · ') +
+            sum(paper.map(q => q.marks)) + ' marks' : 'Choose at least one question';
+        $('preview-heading').textContent = 'Sample paper and marking guide · variant ' + variant;
+        $('preview').innerHTML = review({paper});
+        return paper.length;
+    }
+
     async function setup() {
         title('Create test');
         const {templates} = await call('templates');
@@ -36,27 +67,19 @@
                 Array.from({length:t.forms}, (_,i) => '<option value="' + (i+1) + '">Everyone gets variant ' + (i+1) + '</option>').join('') +
                 '</select></label></div>' + timingFields({opens_at:start, closes_at:start + (t.minutes+10)*60, minutes:t.minutes}) +
                 '<p class="hint">One attempt per student. The room closing time cuts short any remaining time. Results stay private until you release them.</p>' +
-                '<div class="row"><h2>Marks by question</h2><b class="push" id="total"></b></div><div class="setup">' +
-                t.samples[0].map((q,i) => '<label>Q' + (i+1) + ' · ' + esc(q.title) + input('number','q'+i,q.marks,'min="1" max="100"') + '</label>').join('') +
-                '</div><div class="row"><button class="btn btn-fill">Schedule test</button><span id="window" class="warn"></span></div>' +
+                questionFields(t, t.samples[0].map(q => q.marks), t.samples[0].map(() => 1)) +
+                '<div class="row"><button class="btn btn-fill" id="make">Schedule test</button><span id="window" class="warn"></span></div>' +
                 '<h2 id="preview-heading"></h2><div id="preview"></div>';
-            function marks() { return t.samples[0].map((q,i) => Number($('q'+i).value)); }
-            function preview() {
-                const variant = Number($('form').value) || 1;
-                $('preview-heading').textContent = 'Sample paper and marking guide · variant ' + variant;
-                const weights = marks();
-                $('preview').innerHTML = review({paper:t.samples[variant-1].map((q,i) => ({...q,marks:weights[i]}))});
-            }
-            preview();
             function update() {
-                $('total').textContent = sum(marks()) + ' marks';
                 $('window').textContent = T.fromInput($('closing-time').value) - Math.max(T.now(),T.fromInput($('open').value)) <
                     Number($('minutes').value)*60 ? 'The available window is shorter than the test duration.' : '';
             }
             $('settings').oninput = e => {
                 update();
-                if (e.target.id === 'form' || /^q[0-9]+$/.test(e.target.id)) preview();
+                if (e.target.id === 'form' || /^[nq][0-9]+$/.test(e.target.id)) questions();
             };
+            function questions() { $('make').disabled = !showQuestions(t, Number($('form').value) || 1); }
+            questions();
             update();
             $('create').onsubmit = async e => {
                 e.preventDefault();
@@ -64,7 +87,7 @@
                 busy = true;
                 try {
                     const d = await call('create',{bank:t.id,title:$('name').value,form:Number($('form').value)||'mixed',
-                        ...readTiming(),marks:marks()});
+                        ...readTiming(),...readQuestions(t)});
                     location.replace(link(d.session.id));
                 } catch (err) { fail(err); busy = false; }
             };
@@ -170,6 +193,42 @@
         $(extend ? 'extra' : started ? 'closing-time' : 'open').focus();
     }
 
+    async function editQuestions(d) {
+        clearTimeout(refresh);
+        const turn = ++view, s = d.session, form = $('schedule');
+        notice('');
+        $('actions').classList.add('hidden');
+        try {
+            const t = (await call('templates')).templates.find(x => x.id === s.bank);
+            if (turn !== view) return;
+            if (!t?.pools) throw new Error('This question bank is not installed on the course server.');
+            const variant = Number(s.form) || 1;
+            form.classList.remove('hidden');
+            form.innerHTML = questionFields(t, s.each || s.marks, s.counts || s.marks.map(() => 1)) +
+                '<p class="hint">The duration stays at ' + s.minutes + ' minutes. Use Edit schedule to change it.</p>' +
+                '<div class="row"><button class="btn btn-fill" id="save-questions">Save questions</button>' +
+                '<button id="discard" type="button" class="btn btn-tool">Cancel</button></div><h2 id="preview-heading"></h2><div id="preview"></div>';
+            const update = () => { $('save-questions').disabled = !showQuestions(t, variant); };
+            form.oninput = update;
+            update();
+            $('discard').onclick = () => results();
+            form.onsubmit = async e => {
+                e.preventDefault();
+                if (busy) return;
+                busy = true;
+                form.inert = true;
+                try {
+                    show(await call('questions', readQuestions(t)));
+                    notice('Questions saved.');
+                } catch (err) { fail(err); }
+                finally { busy = false; form.inert = false; }
+            };
+        } catch (err) {
+            await results();
+            fail(err);
+        }
+    }
+
     function show(d) {
         const s = d.session, state = T.state(s);
         title(s.title);
@@ -179,10 +238,11 @@
         const mean = graded.length ? (sum(graded.map(r => sum(r.scores)))/graded.length).toFixed(1) : '—';
         const list = started.concat(d.rows.filter(r => !r.started));
         root.innerHTML = '<div class="stack"><div class="row"><span class="pill s-' + state + '">' + (s.released ? 'Released' : state) +
-            '</span><span>' + T.when(s.opens_at) + ' – ' + T.clock(s.closes_at, s.opens_at) + ' · ' + s.minutes + ' min · ' + s.total +
-            ' marks</span>' + (s.released ? '' : state === 'closed' ?
+            '</span><span>' + T.when(s.opens_at) + ' – ' + T.clock(s.closes_at, s.opens_at) + ' · ' + s.minutes + ' min · ' + s.marks.length +
+            (s.marks.length === 1 ? ' question · ' : ' questions · ') + s.total + ' marks</span>' + (s.released ? '' : state === 'closed' ?
                 '<button class="btn btn-fill push" id="release" ' + (pending ? 'disabled' : '') + '>Release results</button>' :
-                '<div class="row push" id="actions"><button id="edit-time" class="btn btn-tool">Edit schedule</button>' +
+                '<div class="row push" id="actions">' + (d.can_edit_questions ?
+                    '<button id="edit-questions" class="btn btn-tool">Edit questions</button>' : '') + '<button id="edit-time" class="btn btn-tool">Edit schedule</button>' +
                 (state === 'open' && s.minutes < 240 ? '<button id="extend" class="btn btn-go">Extend time</button>' : '') +
                 '<button id="close" class="btn btn-tool">' + (state === 'scheduled' ? 'Cancel test' : 'Close now') + '</button></div>') +
             '</div><form class="stack hidden" id="schedule"></form><div class="row"><b>' + started.length + ' / ' + d.rows.length + ' started</b><span>' + done.length +
@@ -195,10 +255,11 @@
                 '</td><td>' + (r.started ? '<button class="btn btn-tool" data-row="' + i + '">Review</button>' : '—') + '</td></tr>').join('') +
             '</tbody></table></div></div>';
         if ($('edit-time')) $('edit-time').onclick = () => editSchedule(d, false);
+        if ($('edit-questions')) $('edit-questions').onclick = () => editQuestions(d);
         if ($('extend')) $('extend').onclick = () => editSchedule(d, true);
         root.querySelectorAll('[data-row]').forEach(btn => btn.onclick = () => {
             if (busy) return;
-            if (!$('schedule').classList.contains('hidden') && !confirm('Discard the unsaved timing changes?')) return;
+            if (!$('schedule').classList.contains('hidden') && !confirm('Discard the unsaved changes?')) return;
             clearTimeout(refresh);
             inspect(list[btn.dataset.row].user).catch(fail);
         });

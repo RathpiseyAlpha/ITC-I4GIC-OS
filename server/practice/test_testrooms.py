@@ -77,6 +77,10 @@ class Rooms(unittest.TestCase):
             self.skipTest("No private banks installed")
         for bank in templates:
             self.assertEqual(len(bank["samples"]), bank["forms"])
+            for types, own in zip(bank["pools"], bank["samples"]):
+                self.assertEqual([t[0] for t in types], own)
+                for t in types:
+                    self.assertEqual(len({(q["prompt"], q["code"]) for q in t}), testrooms.MOST)
             for paper in bank["samples"]:
                 public = testrooms.public_paper(paper)
                 self.assertNotIn('"answer"', json.dumps(public))
@@ -224,6 +228,41 @@ class Rooms(unittest.TestCase):
             self.change_time(version=2, minutes=35)
             self.assertEqual(self.post("status")["state"], "expired")
             self.post("save", 409, revision=0, answers={})
+
+    def test_question_counts(self):
+        import testrooms
+        self.assertEqual(self.admin("results")["session"]["counts"], [1,1])
+        for bad in ([0,0], [4,0], [True,1], [1], [1,2], [1.0,1], "11", None):   # [1,2]: only one different "Explain"
+            self.admin("create", 400, **dict(self.config, counts=bad))
+        s = self.admin("create", **dict(self.config, counts=[2,0]))["session"]
+        self.sid = s["id"]
+        self.assertEqual((s["marks"], s["total"]), ([3,3], 6))
+        self.live()
+        first = self.post("start")
+        self.assertEqual([q["title"] for q in first["paper"]], ["Example", "Example (2)"])
+        self.assertEqual([q["code"] for q in first["paper"]], ["0", "1"])
+        pool = self.admin("templates")["templates"][0]["pools"][0]
+        self.assertEqual(testrooms.public_paper([dict(q, marks=3) for q in pool[0][:2]]), first["paper"])
+        answers = {"0.0":"a", "0.1":"other", "1.0":"b"}
+        self.post("submit", revision=0, answers=answers)
+        self.admin("close")
+        self.admin("release")
+        self.assertEqual(self.post("status")["score"], 4.5)
+
+    def test_change_questions(self):
+        change = dict(counts=[2,1], marks=[4,5])
+        self.post("admin-questions", 403, **change)
+        self.admin("questions", 400, counts=[0,0], marks=[4,5])
+        s = self.admin("questions", **change)["session"]
+        self.assertEqual((s["marks"], s["total"], s["each"]), ([4,4,5], 13, [4,5]))
+        self.live()
+        self.assertTrue(self.admin("results")["can_edit_questions"])
+        self.assertEqual([q["marks"] for q in self.post("start")["paper"]], [4,4,5])
+        self.assertFalse(self.admin("results")["can_edit_questions"])
+        self.admin("questions", 409, **change)
+        self.sid = self.admin("create", **self.config)["session"]["id"]
+        self.admin("close")
+        self.admin("questions", 409, **change)
 
     def test_schedule(self):
         for field, bad in [("minutes",0), ("marks",[2]), ("form",3), ("opens_at",float("inf")), ("closes_at",1)]:

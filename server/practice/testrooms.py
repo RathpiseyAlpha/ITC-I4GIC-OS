@@ -33,8 +33,33 @@ def banks():
             yield path.stem, mod
 
 
+MOST = 3   # questions of one type in a paper
+
+
+def pools(bank):
+    """For each variant and question type, the questions a paper can take, in order.
+    The first is the variant's own. The others come from the next variants, without repeats
+    (two variants can hold the same question). The page previews from this same list."""
+    papers = [bank.paper(i) for i in range(bank.FORMS)]
+    require(all(len(p) == len(papers[0]) for p in papers), "Inconsistent paper lengths.")
+    out = []
+    for i in range(len(papers)):
+        types = []
+        for t in range(len(papers[0])):
+            found, seen = [], set()
+            for step in range(len(papers)):
+                q = papers[(i + step) % len(papers)][t]
+                key = (q["prompt"], q.get("code", ""))
+                if key not in seen and len(found) < MOST:
+                    seen.add(key)
+                    found.append(dict(q, title=q["title"] + (f" ({len(found) + 1})" if found else "")))
+            types.append(found)
+        out.append(types)
+    return out
+
+
 def templates():
-    return [dict(id=k, title=m.TITLE, minutes=m.MINUTES, forms=m.FORMS,
+    return [dict(id=k, title=m.TITLE, minutes=m.MINUTES, forms=m.FORMS, pools=pools(m),
                  samples=[m.paper(i) for i in range(m.FORMS)]) for k, m in banks()]
 
 
@@ -88,7 +113,7 @@ def reschedule(s, body, now):
     require(body.get("version") == len(history), "The schedule changed. Reload before editing it again.", 409)
     start, end, minutes = timing(body, now)
     if start != s["opens_at"]:
-        require(not any((folder() / s["id"] / "answers").glob("*.json")),
+        require(not has_attempts(s),
                 "A student has started. Keep the original opening time.", 409)
     if (start, end, minutes) == (s["opens_at"], s["closes_at"], s["minutes"]):
         return
@@ -99,28 +124,63 @@ def reschedule(s, body, now):
     prac.write_json(folder() / s["id"] / "session.json", s)
 
 
-def create(body, teacher, now):
-    bank = next((m for k, m in banks() if k == body.get("bank")), None)
+def build(bank, body):
+    """The papers of every variant, from how many questions of each type and the marks for each one."""
+    choices = pools(bank)
+    size = len(choices[0])
+    each, counts = body.get("marks"), body.get("counts", [1] * size)
+    require(isinstance(counts, list) and len(counts) == size
+            and all(type(n) is int and 0 <= n <= MOST for n in counts),
+            f"Choose 0 to {MOST} questions of each type.")
+    require(any(counts), "Choose at least one question.")
+    require(isinstance(each, list) and len(each) == size
+            and all(type(v) is int and 1 <= v <= 100 for v in each), "Set 1 to 100 marks per question.")
+    require(all(len(types[t]) >= n for types in choices for t, n in enumerate(counts)),
+            "The bank does not have that many different questions of one type.")
+    papers = [[dict(q, marks=each[t]) for t, n in enumerate(counts) for q in types[t][:n]] for types in choices]
+    for paper in papers:
+        for q in paper:
+            fields = q["fields"]
+            require(fields and (all("answer" in f for f in fields)
+                    or (len(fields) == 1 and fields[0].get("written"))), "Invalid question format.")
+    marks = [q["marks"] for q in papers[0]]
+    # marks has one entry per question in the paper. each and counts have one entry per type.
+    return papers, dict(counts=counts, each=each, marks=marks, total=sum(marks))
+
+
+def find_bank(name):
+    bank = next((m for k, m in banks() if k == name), None)
     require(bank, "Choose an installed test.")
+    return bank
+
+
+def has_attempts(s):
+    return any((folder() / s["id"] / "answers").glob("*.json"))
+
+
+def change_questions(s, body, now):
+    require(not s.get("cancelled") and not s["released"] and now < s["closes_at"], "This test has ended.", 409)
+    require(not has_attempts(s), "A student has started. The questions can no longer change.", 409)
+    bank = find_bank(s["bank"])
+    require(bank.FORMS == s["forms"], "The question bank changed. Create a new test.", 409)
+    papers, setup = build(bank, body)
+    for i, paper in enumerate(papers, 1):
+        prac.write_json(folder() / s["id"] / f"form-{i}.json", paper)
+    s.update(setup)
+    prac.write_json(folder() / s["id"] / "session.json", s)
+
+
+def create(body, teacher, now):
+    bank = find_bank(body.get("bank"))
     title = body.get("title")
     require(isinstance(title, str) and 0 < len(title.strip()) <= 80, "Enter a test title of up to 80 characters.")
     start, end, minutes = timing(body, now)
     form = body.get("form")
     require(form == "mixed" or (type(form) is int and 1 <= form <= bank.FORMS), "Choose a valid variant.")
-    papers = [bank.paper(i) for i in range(bank.FORMS)]
-    marks = body.get("marks")
-    require(isinstance(marks, list) and len(marks) == len(papers[0])
-            and all(type(v) is int and 1 <= v <= 100 for v in marks), "Set 1 to 100 marks per question.")
-    for paper in papers:
-        require(len(paper) == len(marks), "Inconsistent paper lengths.")
-        for q, value in zip(paper, marks):
-            q["marks"] = value
-            fields = q["fields"]
-            require(fields and (all("answer" in f for f in fields)
-                    or (len(fields) == 1 and fields[0].get("written"))), "Invalid question format.")
+    papers, setup = build(bank, body)
     sid = secrets.token_hex(8)
-    s = dict(id=sid, title=title.strip(), bank=body["bank"], form=form, forms=len(papers), marks=marks,
-             minutes=minutes, opens_at=start, closes_at=end, released=False, total=sum(marks), owner=teacher)
+    s = dict(id=sid, title=title.strip(), bank=body["bank"], form=form, forms=len(papers), **setup,
+             minutes=minutes, opens_at=start, closes_at=end, released=False, owner=teacher)
     root = folder() / sid
     for i, paper in enumerate(papers, 1):
         prac.write_json(root / f"form-{i}.json", paper)
@@ -263,6 +323,8 @@ def instructor(roster, teacher, body, action):
         root = folder() / s["id"]
         if action == "schedule":
             reschedule(s, body, now)
+        if action == "questions":
+            change_questions(s, body, now)
         if action == "close":
             require(now < s["closes_at"], "This session is already closed.", 409)
             s["closes_at"] = now
@@ -289,7 +351,7 @@ def instructor(roster, teacher, body, action):
                 a.update(feedback=feedback, marker=teacher, marked=now, revision=a["revision"] + 1)
                 prac.write_json(path_for(s, user), a)
             return dict(session=session_view(s), now=now, student=roster[user], **info, **review(s, a))
-        require(action in ("results", "schedule", "close", "release"), "Unknown test action.")
+        require(action in ("results", "schedule", "questions", "close", "release"), "Unknown test action.")
         rows = results(s, roster, now)
         if action == "release":
             require(now >= s["closes_at"], "Close the room before releasing results.", 409)
@@ -297,4 +359,5 @@ def instructor(roster, teacher, body, action):
                     "Mark all written responses first.", 409)
             s["released"] = True
             prac.write_json(root / "session.json", s)
-        return dict(session=session_view(s), rows=rows, now=now, version=len(s.get("timing_history", [])))
+        return dict(session=session_view(s), rows=rows, now=now, version=len(s.get("timing_history", [])),
+                    can_edit_questions=not s["released"] and now < s["closes_at"] and not has_attempts(s))

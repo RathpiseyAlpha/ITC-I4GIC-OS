@@ -1,6 +1,6 @@
 (() => {
     'use strict';
-    const {$, T, manage, root, esc, notice, fail, title, call, prompt, review, token} = TestRoom;
+    const {$, T, manage, root, esc, notice, fail, title, call, review, token} = TestRoom;
     if (manage || !token) return;
     let ws, connected = false, active = false, deadline = 0, lockedUntil = 0;
     let paper, answers = {}, revision, dirty = false, saving = false, submitting = false;
@@ -74,7 +74,7 @@
             'The test runs in fullscreen. Leaving it hides the paper and may trigger a wait. Your timer keeps running.</p>' +
             '<p class="prose">Your latest saved answers count when time runs out. The room closes for everyone at ' +
             T.clock(s.closes_at,s.opens_at) + ' Phnom Penh time, even if you start late.</p>';
-        root.innerHTML = '<div class="stack"><h2>' + s.marks.length + ' questions · ' + s.minutes + ' minutes · ' + s.total +
+        root.innerHTML = '<div class="stack"><h2>' + s.marks.length + (s.marks.length === 1 ? ' question · ' : ' questions · ') + s.minutes + ' minutes · ' + s.total +
             ' marks</h2><p class="muted">' + T.when(s.opens_at) + ' – ' + T.clock(s.closes_at,s.opens_at) +
             ' · Phnom Penh</p>' + (d.paper ? '<h2 class="good">Your score · ' + d.score + ' / ' + s.total +
                 '</h2><p class="prose">' + esc(d.feedback) + '</p><div>' + review(d) + '</div>' :
@@ -257,27 +257,17 @@
         }
     }
 
-    function control(f,j) {
-        const key = current+'.'+j, value = answers[key] || '';
-        const before = '<label class="' + (f.written ? '' : 'field') + '">' + esc(f.label);
-        const attrs = ' class="input" data-key="' + key + '"';
-        if (f.written) return before + '<textarea maxlength="5000" spellcheck="false"' + attrs + '>' + esc(value) + '</textarea></label>';
-        if (f.options) return before + '<select' + attrs + '><option value="">Choose…</option>' +
-            f.options.map(o => '<option' + (o === value ? ' selected' : '') + '>' + esc(o) + '</option>').join('') + '</select></label>';
-        return before + '<input maxlength="150" autocomplete="off"' + attrs + ' value="' + esc(value) + '"></label>';
-    }
     function draw() {
         const q = paper[current];
         root.innerHTML = '<div class="sheet" id="sheet"><aside class="stack"><nav aria-label="Questions">' +
             paper.map((p,i) => '<button data-page="' + i + '" aria-current="' + (i === current) + '">Q' +
                 (i+1) + ' <b>' + esc(p.title) + '</b><i></i></button>').join('') +
             '</nav><span class="muted" id="saved" role="status"></span></aside><div class="stack">' +
-            prompt(q,current) + '<div class="responses">' + q.fields.map(control).join('') +
-            '</div><footer class="row"><button class="btn btn-tool" id="prev" ' + (!current ? 'disabled' : '') +
+            '<div class="stack" id="question"></div><footer class="row"><button class="btn btn-tool" id="prev" ' + (!current ? 'disabled' : '') +
             '>Previous</button>' + (current < paper.length-1 ? '<button class="btn btn-go" id="next">Next</button>' : '') +
             '<button class="btn btn-fill push" id="submit">Submit test</button></footer></div></div>';
-        root.querySelectorAll('[data-key]').forEach(el => el.oninput = () => {
-            answers[el.dataset.key] = el.value;
+        TestAnswers.render($('question'), q, current, answers, (key, value) => {
+            answers[key] = value;
             dirty = true;
             progress();
             if (autosave) return;
