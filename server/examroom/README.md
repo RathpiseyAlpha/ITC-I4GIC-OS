@@ -73,6 +73,13 @@ students drew each scenario and how many got each slot) and **Corrections**: *gi
 who drew it, *ignore* takes it out of their total (marked out of fewer marks, `n/a` in the CSV). They live in
 `/srv/exam/<exam id>/corrections.json` (written by the helper, `0640 root:itc-exam`, with who and why); the raw points stay in the CSV.
 
+**Release to students** (Results tab, `GET`/`POST /api/admin/exam/release`): a real exam shows students nothing until it is
+released. It needs a closed exam and a paper without written answers. The marks come from the snapshots with the corrections
+applied and must equal the CSV. The release is a frozen copy in `app/server/exam-releases.json` (0600, git-ignored: back it up
+with `marks.json`), so it survives the next exam. After a correction, press **Update results**. **Hide from students** takes it
+back. A student reads only their own (`GET /api/exam/my/results`), never while an exam runs; why a task was wrong and what was
+expected are sent only when that box was ticked. Test: `python3 server/examroom/test_exam_release.py`.
+
 Tests: `python3 server/examroom/test_exambank.py` (the engine, a bank with 3 scenarios per part as files, the preview equal to the
 recorded draw, the report and corrections), `test_examroom.py` (`open` and the helper's draw, undraw and correct actions, a broken
 bank leaving the exam sealed, `examctl draw`, the new API routes, a student with an unreadable draw).

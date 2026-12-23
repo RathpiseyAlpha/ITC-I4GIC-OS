@@ -58,7 +58,7 @@
             renderSecurity();
             renderResults();
             if (tab === 'paper') loadPaper();
-            if (tab === 'results') loadScenarios();
+            if (tab === 'results') { loadScenarios(); loadRelease(); }
         }).catch(function (err) { showJob('error', 'error: ' + err.message); });
     }
 
@@ -660,9 +660,59 @@
             : p.mode === 'ignore' ? p.slot + ' is taken out of the total of every student who drew ' + p.scenario + ' (they are marked out of fewer marks).'
             : 'The correction on ' + p.scenario + ' ' + p.slot + ' is removed.';
         confirmBox('Apply this correction?', what, 'Apply', false).then(function (ok) {
-            if (ok) run('correct', p, 'Correction').then(function (done) { if (done) { $('cr-reason').value = ''; loadScenarios(); } });
+            if (ok) run('correct', p, 'Correction').then(function (done) { if (done) { $('cr-reason').value = ''; loadScenarios(); loadRelease(); } });
         });
     });
+
+    // ── Results tab: showing the marks to the students ────
+    function loadRelease() {
+        return B.api('/api/admin/exam/release').then(renderRelease)
+            .catch(function (err) { $('rl-body').innerHTML = '<p class="st-bad">' + esc(err.message) + '</p>'; });
+    }
+    function renderRelease(d) {
+        var rel = d.released, done = d.rows.filter(function (r) { return r.state === 'ok'; });
+        var absent = d.rows.filter(function (r) { return r.state === 'absent'; }).length;
+        var bad = d.rows.filter(function (r) { return r.state === 'problem'; });
+        var mean = done.length ? (done.reduce(function (n, r) { return n + r.points; }, 0) / done.length).toFixed(1) : '';
+        var open = $('rl-marks') && $('rl-marks').open;
+        var h = '<p>' + (rel ? '<b class="st-ok">Released</b> ' + esc(rel.at.slice(0, 16).replace('T', ' ')) + ' by ' + esc(rel.by) +
+            (rel.expected ? ' · with the expected answers' : ' · without the expected answers') : '<b>Not released.</b> Students see no marks.') + '</p>';
+        if (rel && rel.outdated) h += '<p class="st-bad">The marks have changed since the release. Students still see the old ones until you update.</p>';
+        if (d.blocked) h += '<p class="muted"># ' + esc(d.blocked) + '</p>';
+        else {
+            h += '<p class="muted">' + done.length + ' students with marks · mean ' + mean + ' · ' + absent + ' did not connect' + '</p>' +
+                (bad.length ? '<p class="st-bad">' + bad.length + ' cannot be marked. They will be told to ask you: ' +
+                    bad.map(function (r) { return esc(r.name) + ' (' + esc(r.error) + ')'; }).join(', ') + '</p>' : '') +
+                '<details id="rl-marks"' + (open ? ' open' : '') + '><summary>Check the marks first</summary><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Student</th>' +
+                d.exam.parts.map(function (p) { return '<th class="num">Part ' + esc(p) + '</th>'; }).join('') + '<th class="num">Total</th></tr></thead><tbody>' +
+                d.rows.map(function (r) {
+                    return '<tr><td>' + esc(r.name) + '<br><span class="muted">' + esc(r.id) + '</span></td>' + d.exam.parts.map(function (p) {
+                        return '<td class="num">' + (r.parts[p] == null ? '–' : r.parts[p]) + '</td>'; }).join('') + '<td class="num">' +
+                        (r.state === 'ok' ? '<b>' + r.points + ' / ' + r.of + '</b>' : r.state === 'absent' ? 'did not connect' : 'cannot be marked') + '</td></tr>';
+                }).join('') + '</tbody></table></div></details>' +
+                '<label style="display:flex;gap:10px;align-items:baseline;margin:12px 0"><input type="checkbox" id="rl-expected"' + (rel && rel.expected ? ' checked' : '') +
+                '> <span>Also show why a task was wrong and what was expected. Leave this off if you will use these questions again.</span></label>';
+        }
+        h += '<div class="row">' + (d.blocked ? '' : '<button class="btn btn-fill" type="button" id="rl-go">' + (rel ? 'Update results' : 'Release results') + '</button>') +
+            (rel ? '<button class="btn btn-tool" type="button" id="rl-hide">Hide from students</button>' : '') + '</div>';
+        $('rl-body').innerHTML = h;
+        function send(action, expected) {
+            return B.api('/api/admin/exam/release', { method: 'POST', body: { exam: d.exam.id, action: action, expected: expected } }).then(function (r) {
+                renderRelease(r);
+                showJob('ok', action === 'hide' ? 'The results are hidden from the students.' : 'The results are released.');
+            }).catch(function (err) { showJob('error', 'Release: ' + esc(err.message)); });
+        }
+        if ($('rl-go')) $('rl-go').onclick = function () {
+            var expected = $('rl-expected').checked;
+            confirmBox(rel ? 'Update the released results?' : 'Release the results?', done.length + ' students will see their marks for ' + d.exam.title +
+                (expected ? ', with why a task was wrong and what was expected.' : ', without the expected answers.'), rel ? 'Update' : 'Release', false)
+                .then(function (ok) { if (ok) send('release', expected); });
+        };
+        if ($('rl-hide')) $('rl-hide').onclick = function () {
+            confirmBox('Hide the results?', 'Students will no longer see their marks for ' + d.exam.title + '. Some may have seen them already.', 'Hide', true)
+                .then(function (ok) { if (ok) send('hide'); });
+        };
+    }
 
     // ── Results tab ──────────────────────────────────────
     function renderResults() {

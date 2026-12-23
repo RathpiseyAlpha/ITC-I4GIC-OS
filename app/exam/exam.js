@@ -182,8 +182,9 @@
             screen('bash — exam room', '<p class="prompt"><span class="p-user">' + esc(s.me.user) + '</span>@<span class="p-host">itc-os</span>:<span class="p-path">~</span>$ wait</p>' +
                 '<p class="title">' + titleHtml(s.exam) + '</p><p>' + esc(who) + '</p>' + rulesList(s.exam) + screensWarning() +
                 '<p class="muted"># the paper opens when the invigilator starts the exam. This page checks every 5 seconds.</p>' +
-                '<div id="my-sessions"></div>' + logoutLink());
+                '<div id="my-results"></div><div id="my-sessions"></div>' + logoutLink());
             loadSessions();
+            loadResults();
             schedulePoll(5000);
             return;
         }
@@ -280,9 +281,40 @@
         }
         screen('bash — exam room', '<p class="title">' + head + '</p><p>Your terminal is closed. The files in <code>~/' +
             esc(state.exam.folder) + '/</code> are collected by the instructor; you do not need to do anything else.</p>' +
-            '<p class="muted"># you can close this window.</p><div id="my-sessions"></div><div id="review"></div>' +
+            '<p class="muted"># you can close this window.</p><div id="my-results"></div><div id="my-sessions"></div><div id="review"></div>' +
             '<p><a class="btn btn-tool" href="index.html#browse">← menu</a></p>');
         loadSessions();
+        loadResults();
+    }
+
+    // ── Results the instructor released: this student's own marks, never while an exam runs ─────────────────────
+    var resCache = null, resAt = 0;
+    function loadResults() {
+        if (!$('my-results')) return;
+        if (resCache && Date.now() - resAt < 60000) { drawResults(); return; }
+        api('/api/exam/my/results').then(function (r) { resCache = r.results; resAt = Date.now(); drawResults(); }).catch(function () {});
+    }
+    function drawResults() {
+        var box = $('my-results');
+        if (!box || box.innerHTML || !resCache.length) return;   // drawn once: an open result stays open while the page polls
+        box.innerHTML = '<div class="sessions"><h2><span>Your results</span></h2>' + resCache.map(function (r, n) {
+            return '<details' + (n ? '' : ' open') + '><summary><b>' + esc(r.title) + '</b>' + (r.state === 'ok' ? ' · ' + r.points + ' / ' + r.of : '') + '</summary>' +
+                (r.state === 'ok' ? releasedResult(r) : '<p>' + (r.state === 'absent' ? 'No attempt was recorded for you.' :
+                    'Your marks could not be read.') + ' Ask your instructor if you think this is wrong.</p>') + '</details>';
+        }).join('') + '</div>';
+    }
+    function releasedResult(r) {
+        return '<div class="mock-result"><p class="mock-score">Your result: <b>' + r.points + ' / ' + r.of + '</b></p>' + r.parts.map(function (part) {
+            return '<h2 class="mock-part"><span>Part ' + esc(part.id) + ', ' + esc(part.title.toLowerCase()) + '</span><span class="m">' +
+                esc(part.lab) + ' · ' + part.points + ' / ' + part.of + '</span></h2><ol class="mock-tasks">' + part.tasks.map(function (t) {
+                var skip = t.fix === 'ignore';
+                return '<li class="' + (skip ? '' : t.ok ? 'st-ok' : 'st-bad') + '"><span class="tid">' + (skip ? '–' : t.ok ? '✅' : '❌') + ' ' + esc(t.id) + '</span><span>' + rich(t.text) +
+                    (t.fix ? '<br><span class="muted">' + (skip ? 'not counted' : 'marks given to everyone with this task') + '</span>' : '') +
+                    (t.why ? '<br><span class="mock-why">✗ ' + esc(t.why) + '</span>' : '') +
+                    (t.want ? '<br><span class="mock-want">expected: ' + esc(t.want) + '</span>' : '') +
+                    '</span><span class="tm">' + (skip ? '–' : t.points + '/' + t.of) + '</span></li>';
+            }).join('') + '</ol>';
+        }).join('') + '</div>';
     }
 
     // ── Your sessions: every exam session of this student, each named and dated, a mock marked MOCK TEST ─────────

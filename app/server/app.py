@@ -3306,6 +3306,156 @@ def route_admin_exam_results():
 
 
 
+# ── Releasing an exam's results to the students ─────────────────────────────────────────────────────
+# A mock shows its result by itself; a real exam shows nothing until the instructor releases it on the board's Results
+# tab. A release is a frozen copy of the marks, so it stays the same when the next exam is set up.
+_EXAM_RELEASES_FILE = Path(__file__).resolve().parent / "exam-releases.json"
+_exam_releases_lock = threading.Lock()
+
+
+def _load_exam_releases():
+    """Never hides a damaged file: writing over it would lose the other exams' releases."""
+    if not _EXAM_RELEASES_FILE.exists():
+        return {}
+    with open(_EXAM_RELEASES_FILE, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _save_exam_releases(data):
+    """Must be called with _exam_releases_lock held."""
+    tmp = _EXAM_RELEASES_FILE.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)   # marks: private to the service account
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+    os.replace(tmp, _EXAM_RELEASES_FILE)
+
+
+def _exam_student_result(common, cfg, midterm, user, parts, fixes, kernel):
+    """One student's marks with the corrections applied, from the snapshot taken at close (never the live folder, which the
+    student can still change). `kernel` is the release the answers are checked against (one task asks for it)."""
+    if not any(s["id"] == cfg["id"] and (s["casts"] or s["events"]) for s in common.user_sessions(user)):
+        return {"state": "absent"}
+    try:
+        folder, source = _exam_snapshot(common, cfg, user)
+        if not source.startswith("snapshot"):
+            return {"state": "problem", "error": "no files were collected"}
+        res = midterm.checks(folder, user, parts, kernel=kernel)
+        scen = midterm.draw(user)["scenarios"]
+        total = midterm.graded(res, scen, parts, fixes)
+        pap = midterm.paper(user, _exam_student_parts(cfg, midterm, user, parts), cfg["folder"])
+    except (PermissionError, OSError, midterm.eb.BankError) as exc:
+        return {"state": "problem", "error": str(exc)[:160]}
+    out = []
+    for part in pap["parts"]:
+        texts, tasks = {t["id"]: t["text"] for t in part["tasks"]}, []
+        for i in res.get(part["id"], []):
+            if i["ok"] is None:
+                continue
+            fix = next((c["mode"] for c in fixes if c["scenario"] == scen.get(part["id"]) and c["slot"] == i["id"]), "")
+            ok = bool(i["ok"]) or fix == "give"
+            task = {"id": i["id"], "text": texts.get(i["id"], ""), "ok": ok, "of": 0 if fix == "ignore" else i["marks"]}
+            task["points"] = task["of"] if ok else 0
+            if fix:
+                task["fix"] = fix
+            if not ok:
+                task["why"] = i.get("note") or ("" if i.get("present") else "not done")
+                task["want"] = i.get("want", "")
+            tasks.append(task)
+        out.append({"id": part["id"], "title": part["title"], "lab": part["lab"], "tasks": tasks,
+                    "points": sum(t["points"] for t in tasks), "of": sum(t["of"] for t in tasks)})
+    points, of = sum(p["points"] for p in out), sum(p["of"] for p in out)
+    if (points, of) != (total["points"], total["of"]):   # must be the marks of the CSV
+        return {"state": "problem", "error": "the marks do not match the CSV"}
+    return {"state": "ok", "points": points, "of": of, "parts": out}
+
+
+def _exam_release_blocked(common, cfg, midterm):
+    if cfg.get("mock"):
+        return "A mock shows each student their result by itself."
+    if _exam_part_marks(cfg, midterm) != _exam_part_marks({**cfg, "written": False}, midterm):
+        return "This paper has written answers, which are marked by hand. Their marks cannot be entered here yet."
+    if common.load_state(cfg)["phase"] != "closed":
+        return "Close and collect the exam first."
+    return ""
+
+
+@app.route("/api/admin/exam/release", methods=["GET", "POST"])
+@admin_required
+def route_admin_exam_release():
+    """The marks a release would show, and (POST release or hide) showing them to the students or not."""
+    common, midterm = _exam_modules()
+    cfg = common.load_config() if common else None
+    if not cfg:
+        return jsonify({"error": "No exam is set up."}), 404
+    blocked, rows, results = _exam_release_blocked(common, cfg, midterm), [], {}
+    with _exam_releases_lock:
+        data = _load_exam_releases()
+        action = None
+        if request.method == "POST":
+            body = request.get_json(silent=True) or {}
+            action = body.get("action")
+            if body.get("exam") != cfg["id"]:
+                return jsonify({"error": "Another exam is set up now. Reload the board."}), 409
+            if action not in ("release", "hide") or (action == "release" and type(body.get("expected")) is not bool):
+                return jsonify({"error": "Unknown action."}), 400
+            if action == "hide":
+                data.pop(cfg["id"], None)
+                _save_exam_releases(data)
+            elif blocked:
+                return jsonify({"error": blocked}), 409
+        if not blocked:
+            parts = _exam_parts(cfg, midterm)
+            try:
+                midterm.bank()
+                fixes = midterm.corrections()
+            except midterm.eb.BankError as exc:
+                return jsonify({"error": str(exc)}), 500
+            # An update must not mark that task wrong because the server got a new kernel after the release.
+            kernel = data.get(cfg["id"], {}).get("kernel") or os.uname().release
+            for sid, info in sorted(STUDENTS.items()):
+                r = results[info["user"]] = _exam_student_result(common, cfg, midterm, info["user"], parts, fixes, kernel)
+                rows.append({"id": sid, "name": info["name"], "state": r["state"], "error": r.get("error", ""),
+                             "points": r.get("points"), "of": r.get("of"),
+                             "parts": {p["id"]: p["points"] for p in r.get("parts", [])}})
+            if action == "release":
+                if not any(r["state"] == "ok" for r in results.values()):
+                    return jsonify({"error": "No marks can be read, so nothing was released."}), 409
+                data[cfg["id"]] = {"title": cfg["title"], "at": common.iso(time.time()), "by": request._session["username"],  # type: ignore
+                                   "expected": body["expected"], "kernel": kernel, "students": results}
+                _save_exam_releases(data)
+        rel = data.get(cfg["id"])
+    return jsonify({"exam": {"id": cfg["id"], "title": cfg["title"], "parts": _exam_parts(cfg, midterm)}, "blocked": blocked,
+                    "rows": rows, "released": rel and {**{k: rel[k] for k in ("at", "by", "expected")},
+                                                       "outdated": bool(results) and rel["students"] != results}})
+
+
+@app.route("/api/exam/my/results")
+@auth_required
+def route_exam_my_results():
+    """The signed-in student's own released results, newest first. Nothing while an exam runs."""
+    common, _midterm = _exam_modules()
+    cfg = common.load_config() if common else None
+    user = request._session["username"]  # type: ignore
+    if user not in _USER_TO_SID or (cfg and common.load_state(cfg)["phase"] in ("open", "ended")):
+        return jsonify({"results": []})
+    out = []
+    with _exam_releases_lock:
+        data = _load_exam_releases()
+    for exam_id, rel in data.items():
+        r = rel["students"].get(user)
+        if not r:
+            continue
+        r.pop("error", None)
+        if not rel["expected"]:
+            for part in r.get("parts", []):
+                for t in part["tasks"]:
+                    t.pop("why", None)
+                    t.pop("want", None)
+        out.append({"id": exam_id, "title": rel["title"], "at": rel["at"], **r})
+    out.sort(key=lambda r: r["at"], reverse=True)
+    return jsonify({"results": out}), 200, {"Cache-Control": "no-store"}
+
+
 # ── Practice Linux Commands (see server/practice/ and teaching/PRACTICE-SCENARIOS-PLAN.md) ─────────
 # Students practise in the exam room's terminal, with their own values; checks run in the root runner (a Unix
 # socket), and only these routes write the ledger, from a runner result. Real names never reach a student.

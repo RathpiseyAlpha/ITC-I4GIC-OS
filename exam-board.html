@@ -244,6 +244,11 @@
           <p class="hint">One row per student and one column per task, from the snapshot taken when the exam was closed (or from the live folder before that). The written answers are marked by hand from each student’s <code>answers.md</code>.</p>
           <div class="row"><button class="btn btn-fill" type="button" id="res-csv">Download CSV</button><span class="muted" id="res-note"></span></div>
         </section>
+        <section class="panel" aria-labelledby="rl-h">
+          <h3 id="rl-h">Release to students</h3>
+          <p class="hint">Each student sees only their own marks, on the exam room page: the total, each part, and every task right or wrong. Students who did not connect see that no attempt was recorded.</p>
+          <div id="rl-body"><p class="muted"># loading…</p></div>
+        </section>
         <section class="panel" aria-labelledby="rs-h">
           <h3 id="rs-h">Per scenario</h3>
           <p class="hint">How many students drew each scenario and how many got each slot right. A scenario whose slot most students missed may have a wrong check: correct it below.</p>
@@ -288,6 +293,6 @@
 <script src="app/vendor/xterm/addon-fit.js"></script>
 <script src="app/exam/filesview.js?v=1"></script>
 <script src="app/exam/board.js?v=20"></script>
-<script src="app/exam/control.js?v=8"></script>
+<script src="app/exam/control.js?v=9"></script>
 </body>
 </html>
