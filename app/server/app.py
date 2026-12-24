@@ -4905,6 +4905,9 @@ def route_practice_quests():
             locks = getattr(mod, "LOCKS", [])
             row.update(kind="escape", levels=len(locks), total=len(locks), stars=None, max_stars=None, attempts=[],
                        cleared=sum(1 for l in locks if "quest-%s-%s" % (tid, l["id"]) in st["cleared"]))
+        elif mod.TOPIC.get("kind") == "playground":   # a playground: missions in the student's own terminal, no stars
+            row.update(kind="playground", levels=len(mod.MISSIONS), total=len(mod.MISSIONS), stars=None, max_stars=None, attempts=[],
+                       cleared=sum(1 for m in mod.MISSIONS if "quest-%s-%s" % (tid, m["id"]) in st["cleared"]))
         out.append(row)
     return jsonify({"quests": out, "tests": _test_sessions(user), "now": now, "me": {"id": _USER_TO_SID.get(user, ""), "user": user}})
 
@@ -5144,6 +5147,8 @@ def route_admin_practice_quests():
     for tid, mod in qs.catalog().items():
         rid = qs.room_sid(tid)
         stages = [(lv["id"], sg, qs.sid(tid, lv["id"], sg)) for lv in mod.LEVELS for sg in (1, 2)]
+        play = list(getattr(mod, "MISSIONS", [])) if mod.TOPIC.get("kind") == "playground" else []   # a playground room's missions
+        socket = {rid} | ({mod.WORKSPACE.META["id"]} if play else set())   # its socket is a terminal in the workspace
         stats = {i: {"started": 0, "solved": 0, "wrong": 0, "hints": 0, "fails": {}} for _l, _s, i in stages}
         students = []
         for sid_student, info in sorted(STUDENTS.items()):
@@ -5167,8 +5172,13 @@ def route_admin_practice_quests():
                 row["stars"][i] = int(r.get("best", 0))
                 if not r.get("best"):
                     row["current"] = i
+            if play:
+                import playground   # in server/practice, on the path since _quest_mods()
+                got = playground.board(room.get("play"))
+                row["missions"] = {k: {"done": bool(x.get("done")), "hints": int(x.get("hints", 0)), "wrong": int(x.get("wrong", 0))} for k, x in got.items()}
+                row["current"] = row["at"]
             status = common.read_json(common.room_dir(user, "practice") / "status.json", {}) or {}
-            if status.get("scenario") == rid:
+            if status.get("scenario") in socket:
                 row["connected"] = bool(status.get("connected")) and now - float(status.get("last_seen", 0)) < 20
                 row["last_seen"] = status.get("last_seen")
                 lock = common.read_lock(user, common.PRACTICE_ID, "practice")
@@ -5177,7 +5187,7 @@ def route_admin_practice_quests():
                 row["lock_wait"] = lock.get("mode") == "wait"
             recent = max(float(row["last_seen"] or 0), float(row["at_ts"] or 0), float((row["last"] or {}).get("ts") or 0))
             row["recent"] = now - recent < 3600
-            if row["stars"] or row["connected"] or row["recent"]:
+            if row["stars"] or row.get("missions") or row["connected"] or row["recent"]:
                 students.append(row)
         puzzles = []
         for lid, sg, i in stages:
@@ -5189,7 +5199,7 @@ def route_admin_practice_quests():
         rooms = _quest_rooms(prac)
         out.append({"id": tid, "title": mod.TOPIC["title"], "lecture": mod.TOPIC.get("lecture", ""), "page": mod.TOPIC["page"],
                     "schedule": qs.room_state(tid, now), "kind": mod.TOPIC.get("kind", "quest"), "levels": [{"id": lv["id"], "title": lv["title"]} for lv in mod.LEVELS],
-                    "puzzles": puzzles, "students": students, "sessions": _quest_sessions_count(prac, qs, mod, now, rooms),
+                    "puzzles": puzzles, "missions": [{"id": m["id"], "n": m["n"], "title": m["title"]} for m in play], "students": students, "sessions": _quest_sessions_count(prac, qs, mod, now, rooms),
                     "review": _quest_review_options(prac, tid, rooms)})
     _quest_legacy(prac)
     return jsonify({"quests": out, "tests": _test_sessions(), "errors": qs.errors(), "now": now})
@@ -5320,6 +5330,10 @@ def _quest_sessions_count(prac, qs, mod, now, rooms):
     ss = _quest_sessions_view(prac, qs, mod.TOPIC["id"], now, rooms, future=True)
     ledger, took = prac.ledger(), {}
     for info in STUDENTS.values():
+        if mod.TOPIC.get("kind") == "playground":   # the sessions in which the student entered the room
+            for x in ((prac.runs(info["user"]).get(qs.room_sid(mod.TOPIC["id"])) or {}).get("play") or {}).get("sessions", []):
+                took[x] = took.get(x, 0) + 1
+            continue
         for a in _quest_review(prac, qs, mod, info["user"], now, full=False, ledger=ledger, rooms=rooms)["attempts"]:
             took[a["session"]] = took.get(a["session"], 0) + 1
     for s in ss:
@@ -5901,6 +5915,193 @@ def route_admin_practice_escape_board():
     out = esc.board(mod, s, now, names)
     out.update(topic=dict(mod.TOPIC), schedule=_quest_schedule_view(qs.room_state(tid, now)),
                locks=[{k: l[k] for k in ("n", "title")} for l in mod.LOCKS], hint_penalty_s=esc.HINT_PENALTY_S)
+    return jsonify(out)
+
+
+# ── Playground rooms (server/practice/playground.py): one student, small missions, a terminal ─────────────────────────
+# The room page (lectures/visualizations/permission-playground.html?room=permissions) enters (the folder is made, full
+# screen, a terminal in the student's own account), asks for hints and has its missions checked here: typed answers by
+# the topic's check_answer, the others by the runner in ~/practice/<workspace id>.
+
+def _playground_target():
+    """(common, prac, qs, pg, user, mod, err)."""
+    none = (None,) * 6
+    common, prac, qs = _quest_mods()
+    pg = None
+    if qs:
+        import importlib
+        try:
+            pg = importlib.import_module("playground")
+        except Exception as exc:
+            print("[practice] playground rooms not loaded:", exc, flush=True)
+    if not pg:
+        return none + ((jsonify({"error": "Playground rooms are not installed on this server."}), 503),)
+    user, err = _practice_target()
+    if err:
+        return none + ((jsonify({"error": err[0]}), err[1]),)
+    src = request.args if request.method == "GET" else _practice_body()
+    mod = qs.catalog().get(str(src.get("topic", "")))
+    if not mod or not pg.is_playground(mod):
+        return none + ((jsonify({"error": "Unknown playground room."}), 404),)
+    return common, prac, qs, pg, user, mod, None
+
+
+def _playground_view(common, prac, qs, pg, mod, user, now, room=None):
+    tid = mod.TOPIC["id"]
+    room = room if room is not None else (prac.runs(user).get(qs.room_sid(tid)) or {})
+    p = pg.state(room)
+    st = prac.standings(prac.ledger(), prac.all_metas()).get(user) or prac.empty_standing()
+    return {"topic": dict(mod.TOPIC), "folder": mod.FOLDER, "schedule": _quest_schedule_view(qs.room_state(tid, now)), "closed_why": _quest_closed(common, qs, tid, now),
+            "now": now, "me": {"id": _USER_TO_SID.get(user, ""), "user": user, "name": _escape_name(user)}, "xp": st["xp"],
+            "rules": {"waits": list(pg.WAITS), "max_hints": pg.MAX_HINTS, "late_share": prac.LATE_SHARE, "hint_share": list(prac.HINT_SHARE), "no_hint_bonus": prac.NO_HINT_BONUS},
+            "attempt": int(p["attempt"]), "ready": bool(p["ready"]), "missions": pg.view(mod, p, now), "values": mod.public(pg.values(mod, user, p))}
+
+
+def _playground_save(prac, qs, tid, user, change):
+    """Load the room's run record, let change(room) edit it, and save it. Returns the record."""
+    with prac.locked():
+        runs = prac.runs(user)
+        room = runs.setdefault(qs.room_sid(tid), {})
+        change(room)
+        prac.save_runs(user, runs)
+    return room
+
+
+def _playground_folder(prac, qs, pg, mod, user, attempt):
+    """Make the student's folder for this attempt (the old one is removed). Returns an error message or ""."""
+    _info, e = _practice_setup(prac, user, mod.WORKSPACE.META["id"], int(attempt))
+    if not e:
+        _playground_save(prac, qs, mod.TOPIC["id"], user, lambda room: pg.state(room).update(ready=True) if int(pg.state(room)["attempt"]) == int(attempt) else None)
+    return e or ""
+
+
+@app.route("/api/practice/playground")
+@auth_required
+def route_practice_playground():
+    common, prac, qs, pg, user, mod, err = _playground_target()
+    return err or jsonify(_playground_view(common, prac, qs, pg, mod, user, time.time()))
+
+
+@app.route("/api/practice/playground/<action>", methods=["POST"])
+@auth_required
+def route_practice_playground_do(action):
+    """enter, leave, ticket, hint {mission}, check {mission, answer}, reset (the folder), again (new values, all done)."""
+    common, prac, qs, pg, user, mod, err = _playground_target()
+    if err:
+        return err
+    if action not in ("enter", "leave", "ticket", "hint", "check", "reset", "again"):
+        return jsonify({"error": "Unknown action."}), 404
+    tid, now, body, ws = mod.TOPIC["id"], time.time(), _practice_body(), mod.WORKSPACE.META["id"]
+    save = lambda change: _playground_save(prac, qs, tid, user, change)
+    if action == "leave":
+        save(lambda room: room.update(open=False))
+        return jsonify({"ok": True})
+    why = _quest_closed(common, qs, tid, now)
+    if why:
+        return jsonify({"error": why}), 409
+    p = pg.state(prac.runs(user).get(qs.room_sid(tid)) or {})
+    view = lambda room=None: _playground_view(common, prac, qs, pg, mod, user, now, room)
+
+    if action == "enter":
+        if not p["ready"] or _practice_workspace_gone(user, ws):
+            e = _playground_folder(prac, qs, pg, mod, user, p["attempt"])
+            if e:
+                return jsonify({"error": "Your folder is not ready: %s" % e}), 503
+        session = _quest_current_id(prac, qs, tid, now)
+
+        def entered(room):
+            q = pg.state(room)
+            room.update(open=True, entered=now, at_ts=now)
+            if session is not None and session not in q.setdefault("sessions", []):
+                q["sessions"].append(session)
+        return jsonify(view(save(entered)))
+
+    if action == "ticket":
+        if not p["ready"]:
+            return jsonify({"error": "Enter the room first."}), 409
+        try:
+            ticket = common.make_ticket(user, common.PRACTICE_ID, extra={"s": ws, "a": int(p["attempt"])})
+        except (OSError, ValueError) as exc:
+            print("[practice] playground ticket:", exc, flush=True)
+            return jsonify({"error": "The practice room is not ready (ticket key)."}), 503
+        return jsonify({"ticket": ticket, "url": (common.load_practice() or {}).get("gateway_url", ""), "ttl": common.TICKET_TTL})
+
+    gate = _escape_gate(common, qs, mod, user, now)
+    if gate:
+        return jsonify({"error": gate["message"], "gate": gate}), 423
+
+    if action in ("reset", "again"):
+        if action == "again":
+            try:
+                p = pg.state(save(lambda room: pg.again(mod, pg.state(room))))
+            except pg.Refused as e:
+                return jsonify({"error": str(e)}), 409
+        e = _playground_folder(prac, qs, pg, mod, user, p["attempt"])
+        if e:
+            return jsonify({"error": "Your folder is not ready: %s" % e, "view": view()}), 503
+        return jsonify(view())
+
+    m = pg.mission(mod, str(body.get("mission", "")))
+    if not m:
+        return jsonify({"error": "Unknown mission."}), 404
+    mid, i = m["id"], pg.sid(tid, m["id"])
+    if action == "hint":
+        try:
+            room = save(lambda room: (pg.take_hint(pg.state(room), mid), room.update(at=i, at_ts=now)))
+        except pg.Refused as e:
+            return jsonify({"error": str(e)}), 409
+        return jsonify(view(room))
+
+    # check: judge first (the runner may take seconds, so not inside the lock), then write it down
+    attempt, typed, checks, marks = int(p["attempt"]), m["kind"] == "answer", None, None
+    if typed:
+        left = pg.wait_left(p, mid, now)
+        if left > 0:
+            return jsonify({"error": "Think first: wait %d s." % math.ceil(left), "retry_s": math.ceil(left)}), 429
+        try:
+            ok, msg, marks = mod.check_answer(mid, pg.values(mod, user, p), body.get("answer"))
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
+    else:
+        with _PRACTICE_MU:
+            left = _PRACTICE_GAP - (time.time() - _PRACTICE_LAST.get(user, 0))
+            if left > 0:
+                return jsonify({"error": "Wait %d s before the next check." % math.ceil(left), "retry_s": math.ceil(left)}), 429
+            _PRACTICE_LAST[user] = time.time()
+        res = prac.runner_call({"op": "check", "user": user, "sid": ws, "attempt": attempt, "info": {}})
+        if res.get("error") == "wait":
+            return jsonify({"error": "Wait a few seconds before the next check.", "retry_s": res.get("retry_s", 5)}), 429
+        if res.get("error"):
+            return jsonify({"error": "The practice runner is not running; tell the instructor." if res.get("unavailable") else res["error"]}), 503
+        checks = [c for c in res.get("checks", []) if str(c.get("id", "")).startswith(mid + "-")]
+        ok = bool(checks) and all(c["ok"] for c in checks)
+        msg = "Mission %d is done." % m["n"] if ok else next((c["why"] for c in checks if not c["ok"]), "The check found nothing to judge.")
+    late, meta = qs.room_state(tid, now)["late"], pg.metas()[i]
+    paid = {"xp": 0, "first": False}
+
+    def note(room):
+        q = pg.state(room)
+        r = pg.of(q, mid)
+        if int(q["attempt"]) != attempt:      # "play again" in another tab during the check
+            raise pg.Refused("The folder has new values now; check again.")
+        r["checks"] = int(r["checks"]) + 1
+        if ok and not r["done"]:
+            paid["xp"] = pg.clear(tid, q, mid, user, now, late, prac.ledger(), meta)
+            paid["first"] = True
+        elif not ok and not r["done"]:
+            if typed and pg.wait_left(q, mid, now) > 0:     # two checks sent at once: only the first one counts
+                raise pg.Refused("Think first: wait a few seconds.")
+            pg.wrong(q, mid, now, typed)
+        room.update(at=i, at_ts=now, last={"id": i, "ok": ok, "msg": "" if ok else msg[:200], "ts": round(now, 1), "stars": 0})
+    try:
+        room = save(note)
+    except pg.Refused as e:
+        return jsonify({"error": str(e)}), 409
+    out = {"ok": ok, "msg": msg, "view": view(room), "award": paid if paid["first"] else None}
+    if checks is not None:
+        out["checks"] = checks
+    if marks is not None:
+        out["marks"] = marks
     return jsonify(out)
 
 

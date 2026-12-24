@@ -7,6 +7,7 @@ saved. Opened with ?room=<topic> it is the class room: the student is signed in,
 quiz socket to the gateway (the practice room's lock), and the puzzles, checks, hints and XP come from here.
 
     private/quests/<topic>.py   TOPIC, LEVELS, make(i, seed) -> [watch, try, solve] with reference answers (git-ignored)
+    playgrounds/<topic>.py      a playground room: missions in the student's own folder (public; playground.py)
     questkit.py                 the checker (a copy of quest-engine.js)
     /srv/practice/quests.json   each room's schedule: opens_at, closes_at, late_until (written by the quiz board)
 
@@ -40,14 +41,17 @@ def quest_dir():
     return HERE / "private" / "quests"
 
 
+def playground_dir():
+    return Path(os.environ.get("ITC_PRACTICE_PLAYGROUNDS") or HERE / "playgrounds")
+
+
 _CAT = {"key": None, "mods": {}, "errors": []}
 
 
 def catalog():
-    """{topic id: module} from private/quests/*.py, loaded again when a file changes."""
-    d = quest_dir()
-    files = sorted(d.glob("*.py")) if d.is_dir() else []
-    key = tuple((p.name, p.stat().st_mtime) for p in files)
+    """{topic id: module} from private/quests/*.py and playgrounds/*.py, loaded again when a file changes."""
+    files = [p for d in (quest_dir(), playground_dir()) if d.is_dir() for p in sorted(d.glob("*.py"))]
+    key = tuple((str(p), p.stat().st_mtime) for p in files)
     if key == _CAT["key"]:
         return _CAT["mods"]
     mods, errors = {}, []
@@ -89,6 +93,11 @@ def metas():
         out.update(escape.metas())
     except Exception as e:
         print("[practice] escape rooms not loaded:", e, flush=True)
+    try:
+        import playground   # playground rooms: one exercise per mission (playground.py)
+        out.update(playground.metas())
+    except Exception as e:
+        print("[practice] playground rooms not loaded:", e, flush=True)
     for tid, m in catalog().items():
         for lv in m.LEVELS:
             for st in (1, 2):

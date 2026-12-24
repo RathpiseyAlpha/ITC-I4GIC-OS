@@ -80,7 +80,8 @@ def safe_rel(rel):
 
 def make_tree(base, spec, root_text=None):
     """Write a tree: {"dirs": [...], "files": {rel: text | {"t": text, "m": mode, "age": days} | {"l": target} |
-    {"h": other rel} }}. "{ROOT}" in a link target becomes the tree's own absolute path. Returns inodes."""
+    {"h": other rel} }, "modes": {folder: mode}}. "{ROOT}" in a link target becomes the tree's own absolute path. The
+    folders' modes are set last, the deepest first, so a folder may be closed to its owner too. Returns inodes."""
     base.mkdir(mode=0o750, parents=True, exist_ok=True)
     root_text = root_text or str(base)
     for d in spec.get("dirs") or []:
@@ -114,14 +115,42 @@ def make_tree(base, spec, root_text=None):
             inodes[rel] = os.lstat(str(base / rel)).st_ino
         except OSError:
             pass
+    modes = spec.get("modes") or {}
+    for rel in sorted(modes, key=lambda r: -r.count("/")):
+        p = base / safe_rel(rel)
+        if p.is_symlink() or not p.is_dir():
+            raise Fail("not a folder: %r" % rel)
+        os.chmod(str(p), int(modes[rel]))
     return inodes
+
+
+def unlock(top):
+    """Give the owner back rwx on every folder under top, so that a workspace with closed folders can be removed.
+    Links are never followed; a folder that is not the student's stays as it is."""
+    todo = [str(top)]
+    while todo:
+        d = todo.pop()
+        try:
+            st = os.lstat(d)
+            if not stat.S_ISDIR(st.st_mode):
+                continue
+            if st.st_mode & 0o700 != 0o700:
+                os.chmod(d, 0o700)
+            with os.scandir(d) as it:
+                todo += [e.path for e in it if e.is_dir(follow_symlinks=False)]
+        except OSError:
+            continue
 
 
 def setup(req):
     w = workspace(req.get("sid"), create=True)
     if w.exists():
+        unlock(w)
         shutil.rmtree(str(w))  # fd-based on Linux: never follows a link out of the workspace
     w.mkdir(mode=0o750)
+    if req.get("plain") and shutil.which("setfacl"):   # no ACL inherited from ~/practice either: ls -l and umask as in the book
+        subprocess.run(["setfacl", "-b", "-k", str(w)], capture_output=True)
+        os.chmod(str(w), 0o750)
     inodes = make_tree(w, req)
     for staff in req.get("staff") or []:  # the instructor may look at the workspace (like the lab folders)
         if re.match(r"^[a-z_][a-z0-9_-]{0,31}$", staff) and shutil.which("setfacl"):
