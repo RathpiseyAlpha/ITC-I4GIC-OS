@@ -1,0 +1,16 @@
+# Your portfolio (web) and your Cloudflare tunnel (tunnel).
+# No "ports:" here on purpose: the tunnel reaches the site as http://web:80 inside this project.
+# mem_limit keeps one busy container from stopping your whole Docker. You have 768 MB in total.
+services:
+  web:
+    build: .
+    mem_limit: 384m
+    restart: unless-stopped
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    command: tunnel run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?put your tunnel token in the .env file first}
+    depends_on: [web]
+    mem_limit: 128m
+    restart: unless-stopped

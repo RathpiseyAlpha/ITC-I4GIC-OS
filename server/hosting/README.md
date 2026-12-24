@@ -1,0 +1,63 @@
+# Portfolio hosting
+
+Approved students host their own site on the course server with rootless Docker and a Cloudflare tunnel in their own
+Cloudflare account. This folder is the server side: the root helper `hostctl` and the shared module `hosting.py`.
+The website pages (registration, approval, monitoring) are not built yet.
+
+Status: tried on the server on 2026-12-24 with the test account `hosttest`. **Do not approve real students yet**: the exam
+room must first be able to switch their Docker off and on (see "Before real students").
+
+## What approval does
+
+| Piece | How |
+| --- | --- |
+| Permission | The `portfolio` group. Only its members may run `/usr/bin/rootlesskit` (set with `dpkg-statoverride`). Nobody joins the `docker` group |
+| Limits | `user@UID.service.d/50-portfolio.conf`: 768 MB of memory without swap, one CPU core, 512 processes. Other accounts are not affected |
+| Disk | A 5 GB image in `/srv/hosting/img/`, reserved in full, mounted at `/srv/hosting/data/USER` and used as Docker's data-root |
+| Docker | `dockerd-rootless-setuptool.sh install` as the student, running without a login (linger) |
+| Starter | `~/portfolio` with a Dockerfile, compose.yaml, `.env` and a first page. A student's own files are never replaced |
+
+A site is "ready" only after the group, disk, limits and Docker were read back. If a step fails, the permission is taken away
+again and the reason is kept.
+
+## Commands
+
+    sudo python3 server/hosting/hostctl.py install --roster ROSTER --api-user pisey     # needs the uidmap package
+    sudo hostctl approve|pause|resume USER
+    sudo hostctl remove USER [--delete-storage]     # also closes the account's open terminals
+    sudo hostctl status [USER] [--json]
+
+Add `--dry-run` before the command to see the plan. Settings: `/etc/itc-os-hosting/config.json` (limits, places, test accounts).
+After changing them, approve the student again; the size of an existing disk does not change.
+
+The API will not run as root. It calls `hosting.submit_request()`, which drops a checked request in
+`/srv/hosting/requests/queue/`; a systemd path unit then runs `hostctl agent`, which checks it again. The only actions are
+approve, pause, resume and remove, for one account. `hosting.metrics()` reads the live numbers without root. The API service
+needs the `itc-hosting` group.
+
+## Measured on the server (one static nginx page)
+
+| | Memory |
+| --- | --- |
+| Docker alone | about 70 MB |
+| With the site | about 120 to 150 MB |
+
+The tunnel was not part of this; the server's own `cloudflared` holds about 43 MB. Plan for about 200 MB per simple site.
+
+## Limits of this design
+
+- Approval controls Docker, not publishing: any account with a shell can run a web server and `cloudflared`.
+- A student can point their Docker at another folder, so the disk cap stops accidents, not intent.
+- `pause` keeps an already open terminal's permission until it closes. `remove` closes the terminals.
+
+## Before real students
+
+1. `examctl harden on` must stop every approved student's Docker, and `harden off` must bring it back. hostctl itself already
+   refuses to change anything while an exam is open or the server is hardened.
+2. Try one site with a real tunnel token.
+
+## Tests
+
+`python3 server/hosting/test_hosting.py` needs no root and changes nothing. The rest was tried in a throwaway Ubuntu 26.04
+container with systemd (privileged, docker-ce, uidmap): approve, build, disk and memory limits, pause, resume, restart, remove,
+uninstall.
