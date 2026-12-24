@@ -3,8 +3,8 @@
 (function () {
     'use strict';
     var API = ((typeof CONFIG !== 'undefined' && CONFIG.server && CONFIG.server.url) || '').replace(/\/+$/, '');
-    var q = new URLSearchParams(location.search);
-    if (q.get('api')) API = q.get('api').replace(/\/+$/, '');
+    var LINK = window.LinkOverride || { api: '', gw: '' };   // ?api= and ?gw= count only between local addresses
+    if (LINK.api) API = LINK.api;
     var PAGE = 'practice-board.html';
     var token = sessionStorage.getItem('authToken') || '';
     var ov = null, tab = 'live', timer = null, editing = false;
@@ -19,7 +19,7 @@
     }
     function mmss(sec) { sec = Math.max(0, Math.round(sec || 0)); return Math.floor(sec / 60) + ':' + ('0' + sec % 60).slice(-2); }
     function when(ts) { return ts ? new Date(ts * 1000).toLocaleString('en-GB', { timeZone: 'Asia/Phnom_Penh', hour12: false }).slice(0, 17) : '—'; }
-    function qs() { return q.get('api') ? '?api=' + encodeURIComponent(API) : ''; }
+    function qs() { return LINK.api ? '?api=' + encodeURIComponent(API) : ''; }
 
     function api(path, opts) {
         opts = opts || {};

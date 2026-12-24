@@ -8,8 +8,8 @@
 (function () {
     'use strict';
     var API = ((typeof CONFIG !== 'undefined' && CONFIG.server && CONFIG.server.url) || '').replace(/\/+$/, '');
-    var q = new URLSearchParams(location.search);
-    if (q.get('api')) API = q.get('api').replace(/\/+$/, '');
+    var LINK = window.LinkOverride || { api: '', gw: '' };   // ?api= and ?gw= count only between local addresses
+    if (LINK.api) API = LINK.api;
     var PAGE = 'quiz-board.html';
     var T = window.QuizTime;
     var token = sessionStorage.getItem('authToken') || '';
@@ -23,7 +23,7 @@
             return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
         });
     }
-    function qs() { return q.get('api') ? '?api=' + encodeURIComponent(API) : ''; }
+    function qs() { return LINK.api ? '?api=' + encodeURIComponent(API) : ''; }
     function api(path, body) {
         var h = { 'Content-Type': 'application/json' };
         if (token) h.Authorization = 'Bearer ' + token;
