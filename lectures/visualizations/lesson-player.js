@@ -149,6 +149,7 @@ function caption(){
 }
 function rebuild(s,b){                      // jump without animation
   token++; clearTimeout(holdTimer); busy=false; rest=null;
+  if(s!==S){ instant=true; draw([]); }     // another chapter: nothing of the old picture stays (items may share a name)
   S=s; B=b; M=SC[S].init(); for(let i=0;i<=b;i++) steps(SC[S].beats[i]).forEach(f=>f(M));
   instant=true; frame.classList.add('instant'); paint(); frame.getBoundingClientRect(); instant=false;
   requestAnimationFrame(()=>frame.classList.remove('instant'));

@@ -42,6 +42,8 @@ Step-through, animated explanations of OS concepts. Each file is **self-containe
 | [eat-calculator.html](eat-calculator.html) | Effective Access Time vs TLB hit ratio — interactive sliders + live graph | Chapter 9 |
 | [file-allocation.html](file-allocation.html) | Contiguous, linked and indexed file allocation on a 40-block disk: fragmentation and access cost | Week 12 (File systems) |
 | [file-permissions.html](file-permissions.html) | UNIX permissions: toggle the rwx bits, type `chmod` commands, and test who may do what to a file or directory | Week 12 · Lab 6 |
+| [permissions-lesson.html](permissions-lesson.html) | **Teaching mode** for Linux file permissions: an animated lesson in nine parts (75 steps) to teach from instead of slides, in the same order as the playground's missions: users and groups, the badge, numbers, `chmod`, one triad only, folders, deleting and the sticky bit, `umask`, `find -perm`. Every terminal line is an answer of [permission-sim.js](permission-sim.js). Player: `lesson-player.js` and `.css` | Week 12, before Lab 6 |
+| [permission-playground.html](permission-playground.html) | **Permission Playground**: nine missions on the student's own files, without `sudo`. The public page runs a small Linux in the browser ([permission-sim.js](permission-sim.js)) with an X-ray of the modes and buttons to type as another person; as a quiz room (`?room=permissions`) it is a real terminal in the student's account, with XP. Texts, folder and checks: [permission-missions.js](permission-missions.js); test: `node tools/test_permissions.cjs` | Week 12 · Lab 6 |
 
 Each one has two modes:
 

@@ -37,7 +37,8 @@
     ['page-replacement.html', 'Page Replacement'],
     ['demand-paging.html', 'Demand Paging & Virtual Memory'],
     ['file-allocation.html', 'File Allocation Methods'],
-    ['file-permissions.html', 'UNIX File Permissions']
+    ['file-permissions.html', 'UNIX File Permissions'],
+    ['permission-playground.html', 'Permission Playground']
   ];
   var here = decodeURIComponent((location.pathname.split('/').pop() || '').split('?')[0]);
   var i = -1;

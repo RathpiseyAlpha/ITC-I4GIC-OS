@@ -104,6 +104,8 @@
             '<p class="err hidden" role="alert"></p><div class="acts">' + links + '</div>' +
             '<p class="hint">A new session is a new attempt for every student. Continuing a session (or reopening an older one from Sessions) keeps the same attempt.</p>';
     }
+    // stars, attempts and reviews belong to quests; an escape room has its own board, a playground its table of missions
+    function hasResults(x) { return x.kind !== 'escape' && x.kind !== 'playground'; }
     // ── Sessions: every opening of the room, newest first; each one is an attempt ──
     function sessionsHtml(x) {
         var ss = (x.sessions || []).slice().reverse();
@@ -121,7 +123,7 @@
                 return '<tr class="' + (s.current ? 'cur' : '') + '"><td class="wide"><b>' + (s.n ? 'Session ' + esc(s.n) : 'Next session') + '</b>' + (s.name ? ' · ' + esc(s.name) : '') +
                     (s.current ? ' <span class="muted">· holds the room</span>' : '') + '</td><td class="wide" data-label="Times">' + times + '</td>' +
                     '<td data-label="State">' + (STATE[s.state] || esc(s.state)) + '</td><td class="num" data-label="Took part">' + esc(s.students || 0) + '</td>' +
-                    '<td class="wide acts-cell">' + (s.n ? '<button class="linkbtn" type="button" data-res-show="' + esc(s.id) + '">results ▸</button> ' : '') +
+                    '<td class="wide acts-cell">' + (s.n && hasResults(x) ? '<button class="linkbtn" type="button" data-res-show="' + esc(s.id) + '">results ▸</button> ' : '') +
                     '<a class="btn btn-tool" href="' + esc(settingsUrl(x, s.id)) + '" title="' + (s.state === 'closed' ? 'Reopen this session: students carry on the same attempt' : 'Times, name and review options') + '">' + reopen + '</a></td></tr>';
             }).join('') + '</tbody></table></div>';
     }
@@ -155,6 +157,8 @@
     }
     function puzzleName(x, id) {
         if (!id) return '';
+        var play = (x.missions || []).filter(function (m) { return id === 'quest-' + x.id + '-' + m.id; })[0];
+        if (play) return play.n + ' ' + play.title;
         var m = id.replace('quest-' + x.id + '-', '').match(/^(.*)-(try|solve)$/);
         if (!m) return id;
         var li = x.levels.map(function (l) { return l.id; }).indexOf(m[1]);
@@ -179,9 +183,25 @@
                     ' <button class="btn btn-tool" type="button" data-unlock="' + esc(s.user) + '" data-who="' + esc(s.id) + '">end the wait</button>' : '<span class="muted">·</span>';
                 return '<tr><td class="wide nw"><b>' + esc(s.id) + '</b><br><span class="muted">' + esc(s.name) + '</span></td><td class="nw" data-label="Room">' + room + '</td>' +
                     '<td data-label="Now on">' + on + '</td><td class="wide msg" data-label="Last check">' + last + '</td><td class="nw" data-label="Wait">' + wait + '</td>' +
-                    '<td class="wide acts-cell"><button class="btn btn-tool" type="button" data-view="' + esc(viewUrl(x, s.id, s.at || (l && l.id) || '')) + '" title="Their puzzle and their last answer, read-only">their screen ↗</button> ' +
-                    '<button class="linkbtn" type="button" data-view="' + esc(reviewUrl(x, { student: s.id })) + '">review ▸</button></td></tr>';
-            }).join('') + '</tbody></table></div><p class="hint">"Now on" is the puzzle the student has open. "End the wait" ends a full-screen wait at once (it is the same wait as in the practice room).</p>';
+                    '<td class="wide acts-cell">' + (x.kind === 'playground' ? '' : '<button class="btn btn-tool" type="button" data-view="' + esc(viewUrl(x, s.id, s.at || (l && l.id) || '')) + '" title="Their puzzle and their last answer, read-only">their screen ↗</button> ' +
+                    '<button class="linkbtn" type="button" data-view="' + esc(reviewUrl(x, { student: s.id })) + '">review ▸</button>') + '</td></tr>';
+            }).join('') + '</tbody></table></div><p class="hint">' + (x.kind === 'playground' ? '"Now on" is the mission the student checked or took a hint for last.' : '"Now on" is the puzzle the student has open.') + ' "End the wait" ends a full-screen wait at once (it is the same wait as in the practice room).</p>';
+    }
+    // ── Missions: a playground room's students against its missions; the last row counts the class ──
+    function missionsHtml(x) {
+        if (!x.students.length) return '<p class="muted">Nobody has played this room yet.</p>';
+        var of = function (s, m) { return (s.missions || {})[m.id] || {}; };
+        var notes = function (c) { return [c.hints ? c.hints + ' hint' + (c.hints > 1 ? 's' : '') : '', c.wrong ? c.wrong + ' wrong' : ''].filter(Boolean); };
+        return '<div class="tbl-wrap"><table class="tbl tbl-stack"><thead><tr><th>Student</th>' + x.missions.map(function (m) { return '<th class="num" title="' + esc(m.title) + '">' + esc(m.n) + '</th>'; }).join('') +
+            '<th class="num">Done</th></tr></thead><tbody>' + x.students.map(function (s) {
+                return '<tr><td class="wide"><b>' + esc(s.id) + '</b><br><span class="muted">' + esc(s.name) + '</span></td>' + x.missions.map(function (m) {
+                    var c = of(s, m), n = notes(c);
+                    return '<td class="num" data-label="' + esc(m.n) + '" title="' + esc(m.title + ': ' + (c.done ? 'done' : 'not done') + (n.length ? ', ' + n.join(', ') : '')) + '">' + (c.done ? '<span class="st-ok">✓</span>' : n.length ? '<span class="st-partial">…</span>' : '<span class="muted">·</span>') +
+                        n.map(function (t) { return '<br><small class="muted">' + t + '</small>'; }).join('') + '</td>';
+                }).join('') + '<td class="num" data-label="Done">' + x.missions.filter(function (m) { return of(s, m).done; }).length + '<span class="muted">/' + x.missions.length + '</span></td></tr>';
+            }).join('') + '<tr><td class="wide"><b>Class</b><br><span class="muted">students who finished it</span></td>' + x.missions.map(function (m) {
+                return '<td class="num" data-label="' + esc(m.n) + '"><b>' + x.students.filter(function (s) { return of(s, m).done; }).length + '</b></td>'; }).join('') + '<td></td></tr></tbody></table></div>' +
+            '<p class="hint">' + x.missions.map(function (m) { return esc(m.n + ' ' + m.title); }).join(', ') + '. A column with many hints is worth two minutes at the board.</p>';
     }
     function puzzlesHtml(x) {
         return '<div class="tbl-wrap"><table class="tbl tbl-stack"><thead><tr><th>Puzzle</th><th class="num">Started</th><th class="num">Solved</th><th class="num">Wrong checks (avg)</th><th class="num">Hints</th><th>Most common mistake</th></tr></thead><tbody>' +
@@ -225,7 +245,7 @@
     }
     function loadResults() {
         if (!data) return;
-        data.quests.forEach(function (x) {
+        data.quests.filter(hasResults).forEach(function (x) {
             var r = results[x.id] || (results[x.id] = { session: '', json: '' });
             api('/api/admin/practice/quests/results?topic=' + encodeURIComponent(x.id) + (r.session ? '&session=' + encodeURIComponent(r.session) : '')).then(function (d) {
                 if (results[x.id] !== r) return;
@@ -276,6 +296,7 @@
                 '<details data-sec="n"' + (shown[x.id + 'n'] === false ? '' : ' open') + '><summary>Sessions</summary><div data-sessions style="margin-top:10px">' + sessionsHtml(x) + '</div></details>' +
                 '<details data-sec="l"' + (shown[x.id + 'l'] === false ? '' : ' open') + '><summary>Live</summary><div data-live style="margin-top:10px">' + liveHtml(x) + '</div></details>' +
                 (x.kind === 'escape' ? '<p class="hint">An escape room: teams, locks, hints and times are on its <b>Escape board</b> (the button above). Project it: it shows team names only.</p>' :
+                x.kind === 'playground' ? '<details data-sec="m"' + (shown[x.id + 'm'] === false ? '' : ' open') + '><summary>Missions</summary><div data-missions style="margin-top:10px">' + missionsHtml(x) + '</div></details>' :
                 '<details data-sec="r"' + (shown[x.id + 'r'] === false ? '' : ' open') + '><summary>Results (attempts)</summary><div data-results style="margin-top:10px">' + resultsHtml(x) + '</div></details>' +
                 '<details data-sec="s"' + (shown[x.id + 's'] === false ? '' : ' open') + '><summary>Students</summary><div data-students style="margin-top:10px">' + studentsHtml(x) + '</div></details>' +
                 '<details data-sec="p"' + (shown[x.id + 'p'] ? ' open' : '') + '><summary>Puzzles</summary><div data-puzzles style="margin-top:10px">' + puzzlesHtml(x) + '</div></details>') +
@@ -294,6 +315,7 @@
             put(sec.querySelector('[data-head]'), headHtml(x));
             put(sec.querySelector('[data-sessions]'), sessionsHtml(x));
             put(sec.querySelector('[data-live]'), liveHtml(x));
+            if (x.kind === 'playground') { put(sec.querySelector('[data-missions]'), missionsHtml(x)); return; }
             put(sec.querySelector('[data-students]'), studentsHtml(x));
             put(sec.querySelector('[data-puzzles]'), puzzlesHtml(x));
         });
