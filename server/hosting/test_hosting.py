@@ -164,5 +164,24 @@ class Failure(Base):
                 hostctl.act("approve", {"user": "gic-one"}, "pisey")
 
 
+class Gate(Base):
+    def test_the_id_mapping_tools_are_gated_too(self):
+        ran = []
+        with mock.patch.object(hostctl, "statoverride", return_value=""), mock.patch.object(hostctl, "run", ran.append):
+            hostctl.close_gate()
+        self.assertEqual({c[-1]: c[-2] for c in ran},
+                         {"/usr/bin/rootlesskit": "750", "/usr/bin/newuidmap": "4750", "/usr/bin/newgidmap": "4750"})
+        self.assertTrue(all(c[-3] == "portfolio" for c in ran))
+
+    def test_uninstall_restores_the_package_modes(self):
+        ran = []
+        with mock.patch.object(hostctl, "statoverride", return_value="rule"), mock.patch.object(hostctl, "run", ran.append):
+            hostctl.open_gate()
+        self.assertEqual([c[1:] for c in ran if c[0] == "chmod"], [["755", "/usr/bin/rootlesskit"],
+                         ["4755", "/usr/bin/newuidmap"], ["4755", "/usr/bin/newgidmap"]])
+        for path in ("/usr/bin/newuidmap", "/usr/bin/newgidmap"):  # chown clears the setuid bit, so chmod comes after it
+            self.assertLess(ran.index(["chown", "root:root", path]), ran.index(["chmod", "4755", path]))
+
+
 if __name__ == "__main__":
     unittest.main()

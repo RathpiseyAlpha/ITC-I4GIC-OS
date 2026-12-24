@@ -11,8 +11,8 @@ room must first be able to switch their Docker off and on (see "Before real stud
 
 | Piece | How |
 | --- | --- |
-| Permission | The `portfolio` group. Only its members may run `/usr/bin/rootlesskit` (set with `dpkg-statoverride`). Nobody joins the `docker` group |
-| Limits | `user@UID.service.d/50-portfolio.conf`: 768 MB of memory without swap, one CPU core, 512 processes. Other accounts are not affected |
+| Permission | The `portfolio` group. Only its members may run `rootlesskit`, `newuidmap` and `newgidmap` (set with `dpkg-statoverride`). The last two are the real gate: they are setuid, so a copy of them is useless. Nobody joins the `docker` group |
+| Limits | `user@UID.service.d/50-portfolio.conf`: 768 MB of memory without swap, one CPU core, 512 processes. Containers share 78% of the memory, so a greedy container is stopped and Docker itself keeps running. Other accounts are not affected |
 | Disk | A 5 GB image in `/srv/hosting/img/`, reserved in full, mounted at `/srv/hosting/data/USER` and used as Docker's data-root |
 | Docker | `dockerd-rootless-setuptool.sh install` as the student, running without a login (linger) |
 | Starter | `~/portfolio` with a Dockerfile, compose.yaml, `.env` and a first page. A student's own files are never replaced |

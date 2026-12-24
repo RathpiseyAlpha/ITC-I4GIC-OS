@@ -3,7 +3,7 @@
 
 An approved student runs their own rootless Docker, with a fixed-size disk and limits on memory, CPU and processes.
 Nobody joins the docker group: that would be root on this server. Only the accounts in the `portfolio` group may start
-rootless Docker (permission on /usr/bin/rootlesskit), and only this tool adds them.
+rootless Docker (permission on rootlesskit, newuidmap and newgidmap), and only this tool adds them.
 
     sudo python3 server/hosting/hostctl.py install --roster ROSTER [--api-user pisey] [--test-user NAME]
     sudo hostctl approve USER          # group, limits, disk, Docker, starter folder; safe to run again
@@ -47,6 +47,9 @@ UNITS = Path("/etc/systemd/system")
 GROUP_SITES = "portfolio"      # approved students: may start rootless Docker
 GROUP_API = "itc-hosting"      # may queue requests and read the site records: the website's API
 ROOTLESSKIT = "/usr/bin/rootlesskit"
+# Files only the approved group may run: (path, mode for the group, the package's own mode). The two ID-mapping tools are the
+# real gate: they are setuid, so a student's own copy is useless, while rootlesskit alone could simply be copied.
+GATED = ((ROOTLESSKIT, "750", "755"), ("/usr/bin/newuidmap", "4750", "4755"), ("/usr/bin/newgidmap", "4750", "4755"))
 SETUP_TOOL = "/usr/bin/dockerd-rootless-setuptool.sh"
 AGENT = "itc-os-hosting"
 STAFF_GROUPS = ("root", "sudo", "adm", "docker", "lxd", "shadow", "disk", "itc-exam", GROUP_API)
@@ -227,12 +230,17 @@ def write_in_home(pw, items):
             shown="write " + ", ".join(i["path"] for i in items))
 
 
-def home_files(user):
+def home_files(user, cfg):
     """Docker's settings (always ours) and the starter project (never over a student's own file)."""
+    # Containers share a lower limit of their own (they live in the session's user.slice). A greedy container is then
+    # stopped at that limit; with only the account's limit, the kernel may stop the Docker service instead. The account's
+    # limit is root's; this one is a help to the student, who could change it.
+    containers = "[Slice]\nMemoryMax=%dM\nMemorySwapMax=0\n" % (int(cfg["memory"][:-1]) * 78 // 100)
     daemon = {"data-root": str(hosting.var_dir() / "data" / user / "docker"),
               "log-driver": "json-file", "log-opts": {"max-size": "5m", "max-file": "2"}}
     starter = _HERE / "starter"
-    items = [{"path": ".config/docker/daemon.json", "text": json.dumps(daemon, indent=2) + "\n", "mode": 0o644, "keep": False}]
+    items = [{"path": ".config/docker/daemon.json", "text": json.dumps(daemon, indent=2) + "\n", "mode": 0o644, "keep": False},
+             {"path": ".config/systemd/user/user.slice.d/50-portfolio.conf", "text": containers, "mode": 0o644, "keep": False}]
     for src, dst, mode in (("Dockerfile", "Dockerfile", 0o644), ("compose.yaml", "compose.yaml", 0o644),
                            ("README.md", "README.md", 0o644), ("site/index.html", "site/index.html", 0o644),
                            ("env.txt", ".env", 0o600), ("gitignore.txt", ".gitignore", 0o644)):
@@ -304,14 +312,11 @@ def write_limits(pw, cfg):
     # The disk is mounted at boot before any login (local-fs.target); if it is missing, only their Docker fails.
     write(dropin(pw.pw_uid), """# Portfolio hosting: written by hostctl approve, removed by hostctl remove. Only this account is affected.
 [Service]
-# MemoryHigh slows the account down before MemoryMax: without it, a container that writes a lot fills the allowance with
-# file cache and the kernel may stop the student's Docker service instead of that container.
-MemoryHigh={high}M
 MemoryMax={memory}
 MemorySwapMax=0
 CPUQuota={cpu}%
 TasksMax={tasks}
-""".format(high=int(cfg["memory"][:-1]) * 85 // 100, memory=cfg["memory"], cpu=cfg["cpu_percent"], tasks=cfg["tasks"]))
+""".format(memory=cfg["memory"], cpu=cfg["cpu_percent"], tasks=cfg["tasks"]))
     run(["systemctl", "daemon-reload"])
 
 
@@ -408,7 +413,8 @@ def bring_up(pw, cfg):
     make_storage(pw, cfg)
     run(["loginctl", "enable-linger", pw.pw_name])
     restart_manager(pw)
-    write_in_home(pw, home_files(pw.pw_name))
+    write_in_home(pw, home_files(pw.pw_name, cfg))
+    as_user(pw, ["systemctl", "--user", "daemon-reload"])
     as_user(pw, [SETUP_TOOL, "install"])
     as_user(pw, ["systemctl", "--user", "restart", "docker.service"])  # a second approve picks up new settings
     return verify(pw)
@@ -526,8 +532,27 @@ def cmd_status(a):
 
 # ── Install and uninstall ─────────────────────────────────────
 
-def statoverride():
-    return probe(["dpkg-statoverride", "--list", ROOTLESSKIT]).stdout.strip()
+def statoverride(path):
+    return probe(["dpkg-statoverride", "--list", path]).stdout.strip()
+
+
+def close_gate():
+    """Only the approved group may start rootless Docker. dpkg-statoverride keeps this through package updates."""
+    for path, mode, _normal in GATED:
+        rule = statoverride(path)
+        if rule == "root %s %s %s" % (GROUP_SITES, mode, path):
+            continue
+        if rule:
+            raise Refused("another rule already exists for %s: %s" % (path, rule))
+        run(["dpkg-statoverride", "--update", "--add", "root", GROUP_SITES, mode, path])
+
+
+def open_gate():
+    for path, _mode, normal in GATED:
+        if statoverride(path):
+            run(["dpkg-statoverride", "--remove", path])
+            run(["chown", "root:root", path])
+            run(["chmod", normal, path])
 
 
 def cmd_install(a):
@@ -581,12 +606,7 @@ def cmd_install(a):
     for name in ("tmp", "queue", "work", "done"):
         mkdir(var / "requests" / name, 0o2770, GROUP_API)
 
-    # Only the approved group may start rootless Docker. dpkg-statoverride keeps this through package updates.
-    wanted = "root %s 750 %s" % (GROUP_SITES, ROOTLESSKIT)
-    if statoverride() != wanted:
-        if statoverride():
-            raise Refused("another rule already exists for %s: %s" % (ROOTLESSKIT, statoverride()))
-        run(["dpkg-statoverride", "--update", "--add", "root", GROUP_SITES, "0750", ROOTLESSKIT])
+    close_gate()
 
     write(UNITS / (AGENT + ".path"), """[Unit]
 Description=ITC OS hosting: requests from the website
@@ -619,10 +639,7 @@ def cmd_uninstall(a):
     run(["systemctl", "disable", "--now", AGENT + ".path"], check=False)
     run(["rm", "-f", str(UNITS / (AGENT + ".path")), str(UNITS / (AGENT + ".service")), str(LINK)])
     run(["systemctl", "daemon-reload"])
-    if statoverride():
-        run(["dpkg-statoverride", "--remove", ROOTLESSKIT])
-        run(["chown", "root:root", ROOTLESSKIT])
-        run(["chmod", "755", ROOTLESSKIT])
+    open_gate()
     run(["rm", "-rf", str(hosting.var_dir()), str(hosting.etc_dir()), str(OPT)])
     for g in (GROUP_SITES, GROUP_API):
         run(["groupdel", g], check=False)
