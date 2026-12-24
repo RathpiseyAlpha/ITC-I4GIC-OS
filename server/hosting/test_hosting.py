@@ -198,8 +198,11 @@ class ExamSwitch(Base):
             p = mock.patch.object(target, "getpwnam", value)
             p.start()
             self.addCleanup(p.stop)
-        p = mock.patch.object(hostctl.os, "stat", return_value=types.SimpleNamespace(st_mode=0o100700))
-        self.closed_gate = p
+        gated, real_stat = {path for path, _mode, _normal in hostctl.GATED}, os.stat
+
+        def closed(path, *args, **kw):  # only these files: newer Python also uses os.stat to see whether a folder exists
+            return types.SimpleNamespace(st_mode=0o100700) if str(path) in gated else real_stat(path, *args, **kw)
+        self.closed_gate = mock.patch.object(hostctl.os, "stat", closed)
         self.reason = None
         for user, state in (("gic-one", "ready"), ("gic-two", "paused")):
             hosting.write_json_atomic(self.base / "var/sites" / (user + ".json"), {"user": user, "state": state})
