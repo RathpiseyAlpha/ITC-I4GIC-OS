@@ -318,13 +318,21 @@ WantedBy=local-fs.target
 def write_limits(pw, cfg):
     # Nothing here may depend on the disk: this unit is also the student's login, which must never wait for hosting.
     # The disk is mounted at boot before any login (local-fs.target); if it is missing, only their Docker fails.
+    # The speed limit names the folder, and systemd looks up the disk behind it each time the session starts: loop numbers
+    # change after a reboot. It is set on the student's own disk only. A limit on the server's shared disk could make other
+    # people wait: on ext4, their fsync may have to wait for the slowed student's data.
+    speed, disk = hosting.speed_limit(cfg), paths(pw.pw_name)["mount"]
     write(dropin(pw.pw_uid), """# Portfolio hosting: written by hostctl approve, removed by hostctl remove. Only this account is affected.
 [Service]
 MemoryMax={memory}
 MemorySwapMax=0
 CPUQuota={cpu}%
 TasksMax={tasks}
-""".format(memory=cfg["memory"], cpu=cfg["cpu_percent"], tasks=cfg["tasks"]))
+IOReadBandwidthMax={disk} {rbps}
+IOWriteBandwidthMax={disk} {wbps}
+IOReadIOPSMax={disk} {riops}
+IOWriteIOPSMax={disk} {wiops}
+""".format(memory=cfg["memory"], cpu=cfg["cpu_percent"], tasks=cfg["tasks"], disk=disk, **speed))
     run(["systemctl", "daemon-reload"])
 
 
@@ -370,7 +378,7 @@ def docker_info(pw):
     raise Refused("Docker of %s does not answer: %s" % (pw.pw_name, plain(r.stderr or r.stdout)[-300:]))
 
 
-def verify(pw):
+def verify(pw, cfg):
     """What must be true before a site is called ready. Read back from the system, not assumed."""
     if DRY:
         return {}
@@ -382,12 +390,15 @@ def verify(pw):
     m = hosting.metrics(pw.pw_name, pw.pw_uid)
     if not m["memory_max"]:
         raise Refused("the memory limit is not in force")
+    speed = hosting.speed_in_force(pw.pw_name, pw.pw_uid)
+    if speed != hosting.speed_limit(cfg):
+        raise Refused("the disk speed limit is not in force (found: %s)" % (speed or "none"))
     root, security, driver, mem, cpu, pids = docker_info(pw)
     if "rootless" not in security:
         raise Refused("Docker is not running rootless")
     if root != str(p["mount"] / "docker"):
         raise Refused("Docker stores its data in %s, not on the student's disk" % root)
-    return {"memory_max": m["memory_max"], "disk_size": m["disk_size"], "cgroup_driver": driver,
+    return {"memory_max": m["memory_max"], "disk_size": m["disk_size"], "disk_speed": speed, "cgroup_driver": driver,
             "container_limits": {"memory": mem == "true", "cpu": cpu == "true", "pids": pids == "true"}}
 
 
@@ -425,7 +436,7 @@ def bring_up(pw, cfg):
     as_user(pw, ["systemctl", "--user", "daemon-reload"])
     as_user(pw, [SETUP_TOOL, "install"])
     as_user(pw, ["systemctl", "--user", "restart", "docker.service"])  # a second approve picks up new settings
-    return verify(pw)
+    return verify(pw, cfg)
 
 
 def _start(user, by, action):
@@ -657,6 +668,7 @@ def cmd_status(a):
     rows = []
     for r in records:
         m = hosting.metrics(r["user"], int(r.get("uid") or 0))
+        m["disk_speed"] = hosting.speed_in_force(r["user"], int(r.get("uid") or 0))
         rows.append(dict(r, live=m))
     if a.json:
         say(json.dumps(rows, indent=1, sort_keys=True))
@@ -668,9 +680,11 @@ def cmd_status(a):
     mb = lambda n: "-" if n is None else "%d" % (n // 1048576)  # noqa: E731
     for r in rows:
         m = r["live"]
-        say("%-28s %-10s containers %d  memory %s of %s MB  processes %s  disk %s of %s MB%s"
+        say("%-28s %-10s containers %d  memory %s of %s MB  processes %s  disk %s of %s MB, %s%s"
             % (r["user"], r.get("state"), m["containers"], mb(m["memory_used"]), mb(m["memory_max"]),
                "-" if m["tasks"] is None else m["tasks"], mb(m["disk_used"]), mb(m["disk_size"]),
+               "at most %d MB/s written" % (m["disk_speed"]["wbps"] // 1000000) if (m["disk_speed"] or {}).get("wbps")
+               else "no speed limit" if m["on"] else "off",
                "  " + r["note"] if r.get("note") else ""))
 
 
