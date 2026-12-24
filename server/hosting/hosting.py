@@ -36,6 +36,9 @@ DEFAULTS = {
     "memory": "768M",
     "cpu_percent": 100,
     "tasks": 512,
+    "disk_write_mb": 20,   # megabytes per second, on the student's own disk
+    "disk_read_mb": 60,
+    "disk_iops": 500,      # reads per second, and as many writes: many small ones slow a server more than a few large ones
 }
 
 
@@ -74,7 +77,8 @@ def clean_config(raw):
         raise ValueError("unknown setting %s" % unknown[0])
     cfg = dict(DEFAULTS, **raw)
     for key, low, high in (("max_sites", 1, 200), ("disk_gb", 1, 50), ("keep_free_gb", 0, 2000),
-                           ("cpu_percent", 10, 800), ("tasks", 128, 4096)):
+                           ("cpu_percent", 10, 800), ("tasks", 128, 4096),
+                           ("disk_write_mb", 1, 10000), ("disk_read_mb", 1, 10000), ("disk_iops", 50, 1000000)):
         if type(cfg[key]) is not int or not low <= cfg[key] <= high:
             raise ValueError("%s must be a whole number from %d to %d" % (key, low, high))
     if not re.match(r"^[1-9][0-9]{1,4}M\Z", str(cfg["memory"])):
@@ -175,6 +179,29 @@ def _stat_value(path, key):
 
 def manager_cgroup(uid):
     return CGROUP / "user.slice" / ("user-%d.slice" % uid) / ("user@%d.service" % uid)
+
+
+def speed_limit(cfg):
+    """The disk speed limit of the config, with the names and units the kernel uses in io.max."""
+    return {"rbps": cfg["disk_read_mb"] * 1000000, "wbps": cfg["disk_write_mb"] * 1000000,
+            "riops": cfg["disk_iops"], "wiops": cfg["disk_iops"]}
+
+
+def speed_in_force(user, uid):
+    """The speed limit the kernel applies now to the student's disk, like speed_limit(), or None when there is none."""
+    mount = str(var_dir() / "data" / user)
+    try:
+        if not os.path.ismount(mount):
+            return None
+        dev = os.stat(mount).st_dev
+        for line in (manager_cgroup(uid) / "io.max").read_text().splitlines():
+            name, *values = line.split()
+            if name == "%d:%d" % (os.major(dev), os.minor(dev)):
+                pairs = (v.partition("=") for v in values)
+                return {k: int(v) if v.isdigit() else None for k, _, v in pairs}
+    except (OSError, ValueError):
+        pass
+    return None
 
 
 def metrics(user, uid):

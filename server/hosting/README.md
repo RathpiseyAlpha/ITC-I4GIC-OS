@@ -13,6 +13,7 @@ Status: tried on the server on 2026-12-24 with the test account `hosttest`.
 | Permission | The `portfolio` group. Only its members may run `rootlesskit`, `newuidmap` and `newgidmap` (set with `dpkg-statoverride`). The last two are the real gate: they are setuid, so a copy of them is useless. Nobody joins the `docker` group |
 | Limits | `user@UID.service.d/50-portfolio.conf`: 768 MB of memory without swap, one CPU core, 512 processes. Containers share 78% of the memory, so a greedy container is stopped and Docker itself keeps running. Other accounts are not affected |
 | Disk | A 5 GB image in `/srv/hosting/img/`, reserved in full, mounted at `/srv/hosting/data/USER` and used as Docker's data-root |
+| Disk speed | On that disk only: 20 MB/s written, 60 MB/s read, 500 reads and 500 writes per second (`disk_write_mb`, `disk_read_mb`, `disk_iops`). One busy site cannot take the server's whole disk |
 | Docker | `dockerd-rootless-setuptool.sh install` as the student, running without a login (linger) |
 | Starter | `~/portfolio` with a Dockerfile, compose.yaml, `.env` and a first page. A student's own files are never replaced |
 
@@ -27,7 +28,10 @@ again and the reason is kept.
     sudo hostctl status [USER] [--json]
 
 Add `--dry-run` before the command to see the plan. Settings: `/etc/itc-os-hosting/config.json` (limits, places, test accounts).
-After changing them, approve the student again; the size of an existing disk does not change.
+After changing them, approve the student again (their site restarts); the size of an existing disk does not change.
+`hostctl status` shows the write limit in force. To put a new version of the helper on the server, run `hostctl.py install` from the
+repository without options (it keeps the settings), then restart `itc-os-presence`. A site approved before the disk speed limit has
+none until it is approved or resumed again.
 
 The API will not run as root. It calls `hosting.submit_request()`, which drops a checked request in
 `/srv/hosting/requests/queue/`; a systemd path unit then runs `hostctl agent`, which checks it again. The only actions are
@@ -64,7 +68,9 @@ The tunnel was not part of this; the server's own `cloudflared` holds about 43 M
 ## Limits of this design
 
 - Approval controls Docker, not publishing: any account with a shell can run a web server and `cloudflared`.
-- A student can point their Docker at another folder, so the disk cap stops accidents, not intent.
+- A student can point their Docker at another folder, so the disk cap and the speed limit stop accidents, not intent.
+- The speed limit is per site: ten busy sites together may still write 200 MB/s. The file system's own bookkeeping (its journal)
+  is not counted.
 - `pause` keeps an already open terminal's permission until it closes. `remove` closes the terminals.
 
 ## Exams

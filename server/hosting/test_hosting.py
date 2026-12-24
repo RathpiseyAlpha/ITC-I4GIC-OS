@@ -56,7 +56,7 @@ class Requests(Base):
 
     def test_config_bounds(self):
         for bad in ({"disk_gb": 0}, {"disk_gb": True}, {"memory": "768M\n[Service]"}, {"memory": "1G"}, {"cpu_percent": "100"},
-                    {"tasks": 5}, {"test_users": ["root;id"]}, {"extra": 1}):
+                    {"tasks": 5}, {"disk_write_mb": 0}, {"disk_read_mb": "60"}, {"disk_iops": 10}, {"test_users": ["root;id"]}, {"extra": 1}):
             with self.assertRaises(ValueError, msg=bad):
                 hosting.clean_config(bad)
 
@@ -162,6 +162,50 @@ class Failure(Base):
         with mock.patch.object(hostctl, "exam_reason", return_value=None), mock.patch.object(hostctl, "account", return_value=pw):
             with self.assertRaisesRegex(hostctl.Refused, "places"):
                 hostctl.act("approve", {"user": "gic-one"}, "pisey")
+
+
+class DiskSpeed(Base):
+    pw = types.SimpleNamespace(pw_name="gic-one", pw_uid=1500, pw_gid=1500, pw_dir="/x")
+    good = {"rbps": 60000000, "wbps": 20000000, "riops": 500, "wiops": 500}
+
+    def io_max(self, text, mounted=True):
+        """speed_in_force() with this io.max; {dev} is the student's disk."""
+        cg, mount = self.base / "cg", self.base / "var/data/gic-one"
+        for d in (cg, mount):
+            d.mkdir(parents=True, exist_ok=True)
+        dev = os.stat(mount).st_dev
+        (cg / "io.max").write_text(text.replace("{dev}", "%d:%d" % (os.major(dev), os.minor(dev))))
+        with mock.patch.object(hosting, "manager_cgroup", return_value=cg), \
+                mock.patch.object(hosting.os.path, "ismount", return_value=mounted):
+            return hosting.speed_in_force("gic-one", 1500)
+
+    def test_the_limit_is_on_the_students_disk_only(self):
+        written = []
+        with mock.patch.object(hostctl, "write", lambda path, text: written.append(text)), mock.patch.object(hostctl, "run"):
+            hostctl.write_limits(self.pw, self.cfg)
+        disk = str(self.base / "var/data/gic-one")
+        self.assertEqual([line for line in written[0].splitlines() if line.startswith("IO")],
+                         ["IOReadBandwidthMax=%s 60000000" % disk, "IOWriteBandwidthMax=%s 20000000" % disk,
+                          "IOReadIOPSMax=%s 500" % disk, "IOWriteIOPSMax=%s 500" % disk])
+
+    def test_reading_the_limit_back(self):
+        line = "{dev} rbps=60000000 wbps=20000000 riops=500 wiops=500\n"
+        self.assertEqual(self.io_max("999:9 rbps=1 wbps=1 riops=1 wiops=1\n" + line), self.good)
+        self.assertIsNone(self.io_max(line.replace("{dev}", "999:9")))  # another disk's limit is not this one's
+        self.assertIsNone(self.io_max(""))
+        self.assertIsNone(self.io_max(line, mounted=False))
+        self.assertIsNone(self.io_max("{dev} rbps=max wbps=20000000 riops=500 wiops=500\n")["rbps"])
+
+    def test_not_ready_without_the_limit(self):
+        metrics = {"memory_max": 1, "disk_size": 1}
+        info = [str(self.base / "var/data/gic-one/docker"), "name=rootless", "systemd", "true", "true", "true"]
+        with mock.patch.object(hostctl, "manager_has_group", return_value=True), mock.patch.object(hostctl.os.path, "ismount", return_value=True), \
+                mock.patch.object(hosting, "metrics", return_value=metrics), mock.patch.object(hostctl, "docker_info", return_value=info):
+            for found in (None, dict(self.good, wbps=None), dict(self.good, wbps=40000000)):
+                with mock.patch.object(hosting, "speed_in_force", return_value=found), self.assertRaisesRegex(hostctl.Refused, "speed"):
+                    hostctl.verify(self.pw, self.cfg)
+            with mock.patch.object(hosting, "speed_in_force", return_value=self.good):
+                self.assertEqual(hostctl.verify(self.pw, self.cfg)["disk_speed"], self.good)
 
 
 class Gate(Base):
