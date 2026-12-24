@@ -14,6 +14,7 @@ The original account and group inspection, ACLs and special bits stay in the [op
 
 ## Before Class
 
+- Good warm-up in the lecture hour before the lab: the [Permission Playground](../permission-playground/plan.md), a quiz room with nine missions, and its teaching-mode lesson. It is not graded and shares no values with this lab.
 - Install or update the helper as in the [runbook](../../../server/RUNBOOK.md). Check that `/var/lib/itc-oslab/inbox` exists with mode `1733` and that `/var/lib/itc-oslab/release/lab6.checkpoint` does **not** exist.
 - As an ordinary test account: `oslab doctor` must say `class inbox: connected`; `oslab start lab6`; `oslab values lab6` prints a policy sentence and a `sealed-…` name; `oslab check lab6` must say `0/4`.
 - `namei` (package `util-linux`) should exist. If it does not, students list each parent with `ls -ld`.

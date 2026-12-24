@@ -222,6 +222,8 @@ Step-through animations of the main algorithms: scheduling, synchronization, dea
 
 The file-system topics have two more: [file allocation methods](https://rathpiseyalpha.github.io/ITC-I4GIC-OS/lectures/visualizations/file-allocation.html) and [UNIX file permissions](https://rathpiseyalpha.github.io/ITC-I4GIC-OS/lectures/visualizations/file-permissions.html) (useful for Lab 6).
 
+Lab 6 also has a [teaching-mode lesson](https://rathpiseyalpha.github.io/ITC-I4GIC-OS/lectures/visualizations/permissions-lesson.html) and the [Permission Playground](https://rathpiseyalpha.github.io/ITC-I4GIC-OS/lectures/visualizations/permission-playground.html): nine missions in a terminal, in the browser or as a quiz room, without `sudo`.
+
 ---
 
 ## 🧪 Class Activities
