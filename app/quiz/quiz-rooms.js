@@ -77,7 +77,7 @@
     function card(x) {
         if (x.kind === 'test') return testCard(x);
         var sch = x.schedule, st = T.state(sch), t = T.now();
-        var kind = KIND[x.kind] || {};
+        var kind = KIND[x.kind === 'playground' && x.terminal === false ? 'onpage' : x.kind] || {};   // an older server sends no "terminal": then there is one
         var room = esc(x.page) + '?room=' + encodeURIComponent(x.id) + (q.get('api') ? '&amp;api=' + encodeURIComponent(API) : '');
         var times = [];
         if (st !== 'none') {
@@ -119,7 +119,8 @@
     // what a room of each kind is made of: a quest has levels and stars, an escape room locks, a playground missions
     var KIND = {
         escape: { of: ' locks · in pairs or alone', done: ' locks opened', page: 'How it works' },
-        playground: { of: ' missions · your own terminal, no sudo', done: ' missions done', page: 'Practise in the browser (no XP)' }
+        playground: { of: ' missions · your own terminal, no sudo', done: ' missions done', page: 'Practise in the browser (no XP)' },
+        onpage: { of: ' missions · on the page, no terminal', done: ' missions done', page: 'Practise (no XP)' }
     };
 
     // open rooms first, then the half-XP ones, then the next to open; closed ones last

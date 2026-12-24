@@ -286,7 +286,12 @@ Test scores are separate from practice XP and do not change course grade weights
 
 ### Installation and storage
 
-Copy the private question bank from `server/practice/private/tests/semaphores.py` to the same location in the
+First run `python3 server/practice/check_tests.py`: it checks the shape of every bank (typed answers are whole numbers or
+one word, choices hold their answer, gaps match the program, at least three different questions of a type) and that no
+question uses the data of a graded class activity. `check_tests.py NAME --show 1` prints a variant with its answers. That
+an answer is the only right one is the work of the bank's own solver, `private/test_<bank>.py`.
+
+Copy the private question banks (`server/practice/private/tests/*.py`) to the same location in the
 server checkout over the course's private transfer channel. Git deliberately excludes this folder. Keep it off
 static hosting. Update the server before the pages: an older server ignores the question counts. Use the existing practice-enabled `examctl install` configuration and restart the presence API.
 The installer copies `testrooms.py` and installs private banks under `/opt/itc-os-exam/practice/private/tests`
@@ -296,8 +301,8 @@ The quiz gateway and roster are shared with the games.
 Each session snapshots all variants under `/srv/practice/tests/<id>/`, together with session metadata and a
 versioned JSON answer record per student. Protect this directory as assessment data. There is no background
 timer job. The API derives expiration from the server clock on every read and rejects late writes. A new bank
-defines TITLE, MINUTES, FORMS and paper(index) for zero-based variants. Questions have title, prompt, optional
-code, marks, explain, and fields. Each field has a label and either an answer with optional choices in options,
+defines TITLE, MINUTES, FORMS and paper(index) for zero-based variants. Questions have title, prompt,
+code (a program or the data), marks, explain, and fields. Each field has a label and either an answer with optional choices in options,
 or a single written field per written question.
 
 Run `python3 server/practice/test_testrooms.py` in Linux or WSL. It uses an isolated test roster and sample bank.
@@ -376,7 +381,8 @@ A quiz room played by teams, scheduled on the quiz board like a lecture quest. `
 
 ## Playground rooms (2026-12-24)
 
-A quiz room for one student: small missions with a real terminal, scheduled on the quiz board like a lecture quest.
+A quiz room for one student: small missions, scheduled on the quiz board like a lecture quest. The Permission Playground
+has a real terminal; the Deadlock Control Room below is played on the page.
 `playground.py` holds the rules; a room's content is a file in `playgrounds/` with `TOPIC["kind"] == "playground"`
 (`playgrounds/permissions.py`: the Permission Playground, nine missions on users, groups and `rwx` for Lab 6).
 
@@ -397,3 +403,23 @@ A quiz room for one student: small missions with a real terminal, scheduled on t
 - **Tests:** `python3 server/practice/test_playground.py` (rules, API, and the runner's folder and checks as a plain user)
   and `node tools/test_permissions.cjs` (the browser's Linux against the real one, and page against server).
 - **Deploy:** pull, `examctl install` (it copies `playground.py` and `playgrounds/`), then restart the API and the runner.
+
+### Rooms without a terminal (2026-12-24)
+
+A room file without `WORKSPACE` and `FOLDER`, but with its own `values(pick)`, is played on the page: every mission is an
+`"answer"`. `playgrounds/deadlock.py` is the first one (the Deadlock Control Room, nine missions for Topic 9).
+
+- **No folder and no shell.** *Enter* asks nothing of the runner, and the ticket is a quiz's (`"k": "quiz"`): the gateway keeps
+  the full-screen lock, and the student takes no place in the queue of `max_sessions`. There is no *Reset the folder*.
+- **An answer is a flat list of strings**, one for each field from top to bottom. `check_answer()` raises `ValueError` for a
+  wrong shape (HTTP 400, no wait). It marks single fields only where they are numbers: marks on a yes or no give it away.
+- **The page** is thin: `lectures/visualizations/deadlock-playground.html` loads `answer-room.js` (lobby, lock, socket, hints,
+  five kinds of answer; for every room of this kind) and `deadlock-missions.js` (texts, hints, drawings, and the same check
+  for the practice version). Name a page `<topic>-playground.html`, or the portal does not come back to it after the sign-in.
+- **The practice version** has no generator of its own: `python3 tools/make_room_samples.py deadlock` writes its numbers. Run
+  it again after a change to `values()`.
+- **Tests:** `python3 server/practice/test_deadlock_room.py` solves every mission another way for 200 made-up students,
+  compares the page's check with the server's, and plays the room through the API.
+- **Deploy:** the server first, then the pages: pull, `examctl install`, and straight after it restart the API **and the
+  runner**. Both read new room files at once, but keep the old `playground.py` in memory until they restart; the old one
+  expects a `WORKSPACE` in every room, so until then the Permission Playground's terminal fails too.

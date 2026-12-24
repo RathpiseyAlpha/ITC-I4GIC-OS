@@ -4905,8 +4905,8 @@ def route_practice_quests():
             locks = getattr(mod, "LOCKS", [])
             row.update(kind="escape", levels=len(locks), total=len(locks), stars=None, max_stars=None, attempts=[],
                        cleared=sum(1 for l in locks if "quest-%s-%s" % (tid, l["id"]) in st["cleared"]))
-        elif mod.TOPIC.get("kind") == "playground":   # a playground: missions in the student's own terminal, no stars
-            row.update(kind="playground", levels=len(mod.MISSIONS), total=len(mod.MISSIONS), stars=None, max_stars=None, attempts=[],
+        elif mod.TOPIC.get("kind") == "playground":   # a playground: missions, in the student's own terminal or on the page; no stars
+            row.update(kind="playground", terminal=hasattr(mod, "WORKSPACE"), levels=len(mod.MISSIONS), total=len(mod.MISSIONS), stars=None, max_stars=None, attempts=[],
                        cleared=sum(1 for m in mod.MISSIONS if "quest-%s-%s" % (tid, m["id"]) in st["cleared"]))
         out.append(row)
     return jsonify({"quests": out, "tests": _test_sessions(user), "now": now, "me": {"id": _USER_TO_SID.get(user, ""), "user": user}})
@@ -5148,7 +5148,7 @@ def route_admin_practice_quests():
         rid = qs.room_sid(tid)
         stages = [(lv["id"], sg, qs.sid(tid, lv["id"], sg)) for lv in mod.LEVELS for sg in (1, 2)]
         play = list(getattr(mod, "MISSIONS", [])) if mod.TOPIC.get("kind") == "playground" else []   # a playground room's missions
-        socket = {rid} | ({mod.WORKSPACE.META["id"]} if play else set())   # its socket is a terminal in the workspace
+        socket = {rid} | ({mod.WORKSPACE.META["id"]} if play and hasattr(mod, "WORKSPACE") else set())   # its socket may be a terminal
         stats = {i: {"started": 0, "solved": 0, "wrong": 0, "hints": 0, "fails": {}} for _l, _s, i in stages}
         students = []
         for sid_student, info in sorted(STUDENTS.items()):
@@ -5600,14 +5600,15 @@ def _escape_name(user):
 
 
 def _escape_gate(common, qs, mod, user, now):
-    """The page must hold a live socket to the gateway for this room (the Operator's terminal or a partner's no-shell
-    socket), and the practice lock must be off. None when it may go on."""
+    """The page must hold a live socket to the gateway for this room (the Operator's terminal, or the no-shell socket of
+    a partner or of a playground without a terminal), and the practice lock must be off. None when it may go on."""
     st = common.read_json(common.room_dir(user, "practice") / "status.json", {}) or {}
     try:
         fresh = now - float(st.get("last_seen", 0) or 0) <= QUIZ_LIVE_S
     except (TypeError, ValueError):
         fresh = False
-    if not (st.get("connected") and fresh and st.get("scenario") in (mod.WORKSPACE.META["id"], qs.room_sid(mod.TOPIC["id"]))):
+    mine = [qs.room_sid(mod.TOPIC["id"])] + ([mod.WORKSPACE.META["id"]] if hasattr(mod, "WORKSPACE") else [])
+    if not (st.get("connected") and fresh and st.get("scenario") in mine):
         return {"why": "socket", "left": 0, "message": "This page is not connected to the room. Press “Enter the room” (full screen) first."}
     lock = common.read_lock(user, common.PRACTICE_ID, "practice")
     if lock.get("locked"):
@@ -5951,7 +5952,7 @@ def _playground_view(common, prac, qs, pg, mod, user, now, room=None):
     room = room if room is not None else (prac.runs(user).get(qs.room_sid(tid)) or {})
     p = pg.state(room)
     st = prac.standings(prac.ledger(), prac.all_metas()).get(user) or prac.empty_standing()
-    return {"topic": dict(mod.TOPIC), "folder": mod.FOLDER, "schedule": _quest_schedule_view(qs.room_state(tid, now)), "closed_why": _quest_closed(common, qs, tid, now),
+    return {"topic": dict(mod.TOPIC), "folder": getattr(mod, "FOLDER", ""), "terminal": bool(pg.terminal(mod)), "schedule": _quest_schedule_view(qs.room_state(tid, now)), "closed_why": _quest_closed(common, qs, tid, now),
             "now": now, "me": {"id": _USER_TO_SID.get(user, ""), "user": user, "name": _escape_name(user)}, "xp": st["xp"],
             "rules": {"waits": list(pg.WAITS), "max_hints": pg.MAX_HINTS, "late_share": prac.LATE_SHARE, "hint_share": list(prac.HINT_SHARE), "no_hint_bonus": prac.NO_HINT_BONUS},
             "attempt": int(p["attempt"]), "ready": bool(p["ready"]), "missions": pg.view(mod, p, now), "values": mod.public(pg.values(mod, user, p))}
@@ -5968,8 +5969,9 @@ def _playground_save(prac, qs, tid, user, change):
 
 
 def _playground_folder(prac, qs, pg, mod, user, attempt):
-    """Make the student's folder for this attempt (the old one is removed). Returns an error message or ""."""
-    _info, e = _practice_setup(prac, user, mod.WORKSPACE.META["id"], int(attempt))
+    """Make the student's folder for this attempt (the old one is removed). Returns an error message or "".
+    A room without a terminal has no folder: it is ready at once."""
+    e = _practice_setup(prac, user, mod.WORKSPACE.META["id"], int(attempt))[1] if pg.terminal(mod) else ""
     if not e:
         _playground_save(prac, qs, mod.TOPIC["id"], user, lambda room: pg.state(room).update(ready=True) if int(pg.state(room)["attempt"]) == int(attempt) else None)
     return e or ""
@@ -5991,7 +5993,10 @@ def route_practice_playground_do(action):
         return err
     if action not in ("enter", "leave", "ticket", "hint", "check", "reset", "again"):
         return jsonify({"error": "Unknown action."}), 404
-    tid, now, body, ws = mod.TOPIC["id"], time.time(), _practice_body(), mod.WORKSPACE.META["id"]
+    tid, now, body = mod.TOPIC["id"], time.time(), _practice_body()
+    ws = pg.terminal(mod).META["id"] if pg.terminal(mod) else ""   # "" : a room without a terminal
+    if action == "reset" and not ws:
+        return jsonify({"error": "This room has no folder to reset."}), 400
     save = lambda change: _playground_save(prac, qs, tid, user, change)
     if action == "leave":
         save(lambda room: room.update(open=False))
@@ -6003,7 +6008,7 @@ def route_practice_playground_do(action):
     view = lambda room=None: _playground_view(common, prac, qs, pg, mod, user, now, room)
 
     if action == "enter":
-        if not p["ready"] or _practice_workspace_gone(user, ws):
+        if not p["ready"] or (ws and _practice_workspace_gone(user, ws)):
             e = _playground_folder(prac, qs, pg, mod, user, p["attempt"])
             if e:
                 return jsonify({"error": "Your folder is not ready: %s" % e}), 503
@@ -6020,7 +6025,8 @@ def route_practice_playground_do(action):
         if not p["ready"]:
             return jsonify({"error": "Enter the room first."}), 409
         try:
-            ticket = common.make_ticket(user, common.PRACTICE_ID, extra={"s": ws, "a": int(p["attempt"])})
+            extra = {"s": ws, "a": int(p["attempt"])} if ws else {"s": qs.room_sid(tid), "a": int(p["attempt"]), "k": "quiz"}   # no shell
+            ticket = common.make_ticket(user, common.PRACTICE_ID, extra=extra)
         except (OSError, ValueError) as exc:
             print("[practice] playground ticket:", exc, flush=True)
             return jsonify({"error": "The practice room is not ready (ticket key)."}), 503
@@ -6083,7 +6089,7 @@ def route_practice_playground_do(action):
         q = pg.state(room)
         r = pg.of(q, mid)
         if int(q["attempt"]) != attempt:      # "play again" in another tab during the check
-            raise pg.Refused("The folder has new values now; check again.")
+            raise pg.Refused("The room has new values now; check again.")
         r["checks"] = int(r["checks"]) + 1
         if ok and not r["done"]:
             paid["xp"] = pg.clear(tid, q, mid, user, now, late, prac.ledger(), meta)

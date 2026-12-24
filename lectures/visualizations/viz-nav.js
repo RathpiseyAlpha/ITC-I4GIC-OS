@@ -30,6 +30,7 @@
     ['rag-deadlock.html', 'Resource Allocation Graph'],
     ['bankers-algorithm.html', "Banker's Algorithm"],
     ['deadlock-detection.html', 'Multi-Instance Deadlock Detection'],
+    ['deadlock-playground.html', 'Deadlock Control Room'],
     ['paging-translation.html', 'Paging & Address Translation'],
     ['tlb.html', 'TLB'],
     ['eat-calculator.html', 'Effective Access Time'],
