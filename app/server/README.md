@@ -34,6 +34,7 @@ These files are read from `app/server/` and are not in git:
 | --- | --- |
 | `roster.json` | Student IDs, names and Linux accounts. Copy `roster.example.json` and fill it in. Without it, logins work but no student sees grades. Restart the service after editing. `ITC_OS_ROSTER` can point to another path |
 | `sessions.json`, `deadlines.json` | Written by the server at run time |
+| `portfolios.json` | Portfolio hosting requests and decisions, written by `portfolio.py` (see `server/hosting/README.md`). Back it up with the roster |
 
 `ITC_OS_ADMINS` is a comma-separated list of Linux accounts that see the admin tabs (default `rathpisey`). The service must be able to read `/etc/shadow` (systemd `SupplementaryGroups=shadow`) and each student's home directory.
 
@@ -45,6 +46,8 @@ These files are read from `app/server/` and are not in git:
 | `GET /api/who` | Raw `who` command output |
 | `GET /api/last?n=20` | Recent login history from `last` |
 | `GET /api/health` | Server health check |
+| `GET`, `POST /api/my/portfolio` | A student's own portfolio hosting: see, ask, change, withdraw |
+| `GET`, `POST /api/admin/portfolios` | The instructor's table: approve, refuse, pause, resume, remove |
 
 ### Example: `/api/users`
 

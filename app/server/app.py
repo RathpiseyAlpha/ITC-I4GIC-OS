@@ -21,6 +21,7 @@ import re
 import secrets
 import struct
 import subprocess
+import sys
 import threading
 import time
 import warnings
@@ -30,6 +31,10 @@ from pathlib import Path
 
 from flask import Flask, jsonify, request
 from flask_cors import CORS
+
+if str(Path(__file__).resolve().parent) not in sys.path:  # some tests load this file by its path
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+import portfolio  # noqa: E402
 
 warnings.filterwarnings("ignore", category=DeprecationWarning, module="crypt")
 
@@ -6282,6 +6287,11 @@ def route_admin_practice_cast():
 
 
 # ── Main ───────────────────────────────────────────────────────
+
+
+# ── Portfolio hosting (portfolio.py; the root helper is in server/hosting/) ──
+
+portfolio.register(app, auth_required, admin_required, STUDENTS, _USER_TO_SID)
 
 
 def main():

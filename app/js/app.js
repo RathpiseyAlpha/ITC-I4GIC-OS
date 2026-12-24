@@ -604,6 +604,7 @@
             + '<span class="admin-tab' + (adminCurrentTab === 'activities' ? ' active' : '') + '" onclick="switchAdminTab(\'activities\')">Activities</span>'
             + '<span class="admin-tab' + (adminCurrentTab === 'leaderboard' ? ' active' : '') + '" onclick="switchAdminTab(\'leaderboard\')">Leaderboard</span>'
             + '<span class="admin-tab' + (adminCurrentTab === 'deadlines' ? ' active' : '') + '" onclick="switchAdminTab(\'deadlines\')">Deadlines</span>'
+            + '<span class="admin-tab' + (adminCurrentTab === 'portfolios' ? ' active' : '') + '" onclick="switchAdminTab(\'portfolios\')">Portfolios</span>'
             + '</div>';
 
         viewerEl.innerHTML = '<div class="admin-panel">' + tabsHtml + '<div id="admin-tab-content"><div class="admin-loading">Loading...</div></div></div>';
@@ -614,6 +615,7 @@
         else if (adminCurrentTab === 'activities') fetchAdminActivities(url);
         else if (adminCurrentTab === 'leaderboard') fetchAdminLeaderboard(url);
         else if (adminCurrentTab === 'deadlines') fetchAdminDeadlines(url);
+        else if (adminCurrentTab === 'portfolios') window.Portfolio.admin(adminContent(), url, authToken);
     }
 
     window.switchAdminTab = function (tab) {
@@ -2863,8 +2865,11 @@
 
         var parts = path ? path.split('/') : [];
 
-        viewerEl.style.display = 'none';
-        viewerEl.innerHTML = '';
+        // After a reload the file list arrives late: it must not close the page that is already open (profile, grades, a file).
+        if (document.body.getAttribute('data-pane') !== 'view') {
+            viewerEl.style.display = 'none';
+            viewerEl.innerHTML = '';
+        }
 
         // Breadcrumb
         var bc = '<a onclick="navigateTo(\'\')" style="cursor:pointer">~</a>';
@@ -3563,11 +3568,14 @@
                     if (f.practice) links.push(['quiz rooms', "window.location.href='quiz-rooms.html'"]);
                     if (f.examRoom) links.push(['exam room', "window.location.href='exam.html'"]);
                 }
+                if (p.id && !admin) html += '<div id="my-portfolio"></div>';
                 html += '<div class="admin-header" style="margin-top:22px">// go to</div><div class="profile-links">' + links.map(function (l) {
                     return '<span class="profile-btn" role="link" tabindex="0" onclick="' + l[1] + '">' + escapeHtml(l[0]) + ' &#x2192;</span>';
                 }).join('') + '</div>' +
                     '<div class="admin-header" style="margin-top:22px">// session</div><span class="profile-btn danger" role="button" tabindex="0" onclick="signOut()">sign out &#x21A9;</span>';
                 viewerEl.innerHTML = '<div class="admin-panel">' + html + '</div>';
+                var mine = document.getElementById('my-portfolio');
+                if (mine) window.Portfolio.student(mine, url, authToken);
             })
             .catch(function (e) { viewerEl.innerHTML = '<div class="admin-panel"><div class="error">' + escapeHtml(e.message) + '</div></div>'; });
     }

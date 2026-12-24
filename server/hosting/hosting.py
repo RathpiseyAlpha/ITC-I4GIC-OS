@@ -1,6 +1,6 @@
 """Shared pieces of portfolio hosting: paths, the config, checked requests, and the live numbers of each site.
 
-Used by the root helper (hostctl.py) and, later, by the API (app/server/app.py). Nothing here needs root.
+Used by the root helper (hostctl.py) and by the API (app/server/portfolio.py). Nothing here needs root.
 Python 3.8 or later, standard library only.
 
 Layout on the server (both roots can be moved with environment variables, which the tests do):

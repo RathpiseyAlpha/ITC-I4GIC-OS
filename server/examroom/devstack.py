@@ -164,6 +164,7 @@ def main():
                       "\ndef verify_password(username, password):  # devstack only: every roster account, password 'test'\n"
                       "    return password == 'test'\n\n\ndef create_session(username):", 1)
     (site / "app" / "server" / "app.py").write_text(src, encoding="utf-8")
+    shutil.copy(str(REPO / "app" / "server" / "portfolio.py"), str(site / "app" / "server" / "portfolio.py"))
     shutil.copytree(REPO / "server", site / "server", ignore=shutil.ignore_patterns("__pycache__"))
     roster = {"e20990100": {"user": ME, "name": "YOU Test"}}
     roster.update({sid: {"user": u, "name": n} for sid, u, n in FAKE})
