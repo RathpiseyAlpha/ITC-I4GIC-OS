@@ -8,6 +8,7 @@
 | Tools | `id`, `stat`, `chmod`, `ls`, `namei`, `oslab`. No administrator access |
 | Lab format | Pilot: personal values, Core / Plus / Challenge, live checkpoint |
 | Lecture link | [Week 12 notes: file systems](../../lectures/notes/week12-file-systems.md) |
+| Warm-up (optional) | [Permission Playground](https://rathpiseyalpha.github.io/ITC-I4GIC-OS/lectures/visualizations/permission-playground.html): nine small missions in the browser, no `sudo`. The ideas first: [animated lesson](https://rathpiseyalpha.github.io/ITC-I4GIC-OS/lectures/visualizations/permissions-lesson.html) |
 
 > **Scenario:** TechCorp needs a private record and a notice that staff can eventually read. Configure your owned copy first and justify the full access path before an administrator prepares any multi-user exercise.
 

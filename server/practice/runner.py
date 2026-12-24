@@ -175,9 +175,12 @@ class Runner:
         v = practice.values(mod, user, attempt)
         if op == "setup":
             spec = mod.fixture(v)
-            staff = sorted(self.staff()) if not self.dev else []
+            # plain_modes: a room about permissions. An ACL for the staff would show as "+" in ls -l, change the group's
+            # letters and switch the umask off, so its folder gets none (the instructor sees it with sudo).
+            plain = bool(mod.META.get("plain_modes"))
+            staff = sorted(self.staff()) if not self.dev and not plain else []
             data = self.child(pw, {"op": "setup", "sid": sid, "dirs": spec.get("dirs", []), "files": spec.get("files", {}),
-                                   "staff": staff})
+                                   "modes": spec.get("modes", {}), "plain": plain, "staff": staff})
             return {"ok": True, "info": {"inodes": data.get("inodes", {}), "root": data.get("root", "")}}
         with self.mu:
             last = self.last_check.get(user, 0)

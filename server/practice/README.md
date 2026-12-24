@@ -373,3 +373,27 @@ A quiz room played by teams, scheduled on the quiz board like a lecture quest. `
   (the logs, the race and Locks 3 and 4 through the real collector with gcc).
 - **Deploy:** copy `private/quests/seatbot.py` to the server like the other quests, then `examctl install`
   (it copies `escape.py`), then restart the API.
+
+## Playground rooms (2026-12-24)
+
+A quiz room for one student: small missions with a real terminal, scheduled on the quiz board like a lecture quest.
+`playground.py` holds the rules; a room's content is a file in `playgrounds/` with `TOPIC["kind"] == "playground"`
+(`playgrounds/permissions.py`: the Permission Playground, nine missions on users, groups and `rwx` for Lab 6).
+
+- **These files are public**, unlike the quests in `private/`: the practice version in the browser needs the same missions
+  and checks, and each student's values are their own (they come from the practice key). It is practice for XP, not a test.
+- **No `sudo`.** Every task is something an ordinary account may do to its own files: `chmod`, `umask`, `find`, and making and
+  deleting files. What needs a second account is a question on the page (mission 6).
+- **The folder** is `~/practice/play-permissions`, made by the runner like a scenario's workspace. `META["plain_modes"]`
+  keeps it free of the staff ACL, because an ACL shows as `+` in `ls -l` and changes the group's letters; `"modes"` in a
+  fixture sets the modes of folders last, so that a folder may start without `w` or `x`.
+- **Missions** may be done in any order. Terminal missions are checked by the runner, typed answers (1 and 6) by the API, with
+  a wait of 6 to 30 s after a wrong one. Three hints a mission keep 90, 70 or 40% of its XP; no hint gives 10% more.
+  *Reset the folder* keeps finished missions; *Play again* gives new values and no XP.
+- **Data:** the student's `runs.json`, record `quest-<topic>`, key `play`.
+- **Routes:** `GET /api/practice/playground?topic=`, `POST /api/practice/playground/{enter,leave,ticket,hint,check,reset,again}`.
+- **Page:** `lectures/visualizations/permission-playground.html?room=permissions`. The quiz board shows a table of students
+  and missions.
+- **Tests:** `python3 server/practice/test_playground.py` (rules, API, and the runner's folder and checks as a plain user)
+  and `node tools/test_permissions.cjs` (the browser's Linux against the real one, and page against server).
+- **Deploy:** pull, `examctl install` (it copies `playground.py` and `playgrounds/`), then restart the API and the runner.

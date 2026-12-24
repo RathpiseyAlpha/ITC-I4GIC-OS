@@ -77,6 +77,7 @@
     function card(x) {
         if (x.kind === 'test') return testCard(x);
         var sch = x.schedule, st = T.state(sch), t = T.now();
+        var kind = KIND[x.kind] || {};
         var room = esc(x.page) + '?room=' + encodeURIComponent(x.id) + (q.get('api') ? '&amp;api=' + encodeURIComponent(API) : '');
         var times = [];
         if (st !== 'none') {
@@ -105,15 +106,21 @@
         return '<article class="qr-card s-' + st + '" aria-label="' + esc(x.title) + ', ' + esc(LABEL[st]) + '">' +
             '<div class="qr-top"><span class="pill s-' + st + '"><span class="dotlive" aria-hidden="true"></span>' + esc(LABEL[st]) + '</span>' +
             (count ? '<span class="muted">' + count + '</span>' : '') + '</div>' +
-            '<div><h3>' + esc(x.title) + '</h3><span class="lect">Game · ' + esc(x.lecture) + ' · ' + esc(x.levels) + (x.kind === 'escape' ? ' locks · in pairs or alone' : ' levels') + '</span></div>' +
+            '<div><h3>' + esc(x.title) + '</h3><span class="lect">Game · ' + esc(x.lecture) + ' · ' + esc(x.levels) + (kind.of || ' levels') + '</span></div>' +
             (times.length ? '<ul class="times">' + times.join('') + '</ul>' : '<p class="hint">No session yet: your instructor sets when it opens.</p>') +
             (blocked ? '<p class="note-off">' + esc(x.closed_why) + '</p>' : '') +
-            '<div class="prog"><span>' + esc(x.cleared) + ' / ' + esc(x.total) + (x.kind === 'escape' ? ' locks opened' : ' cleared') + '</span><span class="bar" aria-hidden="true"><i style="width:' + pct + '%"></i></span>' +
-            (x.kind === 'escape' ? '' : '<span class="stars" title="stars">★ ' + esc(x.stars) + ' / ' + esc(x.max_stars) + '</span>') + '</div>' +
+            '<div class="prog"><span>' + esc(x.cleared) + ' / ' + esc(x.total) + (kind.done || ' cleared') + '</span><span class="bar" aria-hidden="true"><i style="width:' + pct + '%"></i></span>' +
+            (kind.of ? '' : '<span class="stars" title="stars">★ ' + esc(x.stars) + ' / ' + esc(x.max_stars) + '</span>') + '</div>' +
             attHtml +
-            '<div class="acts">' + go + '<a class="btn btn-tool" href="' + esc(x.page) + '">' + (x.kind === 'escape' ? 'How it works' : st === 'open' || st === 'late' ? 'Watch the examples' : 'Watch and practise (no XP)') + '</a></div>' +
+            '<div class="acts">' + go + '<a class="btn btn-tool" href="' + esc(x.page) + '">' + (kind.page ? kind.page : st === 'open' || st === 'late' ? 'Watch the examples' : 'Watch and practise (no XP)') + '</a></div>' +
             '</article>';
     }
+
+    // what a room of each kind is made of: a quest has levels and stars, an escape room locks, a playground missions
+    var KIND = {
+        escape: { of: ' locks · in pairs or alone', done: ' locks opened', page: 'How it works' },
+        playground: { of: ' missions · your own terminal, no sudo', done: ' missions done', page: 'Practise in the browser (no XP)' }
+    };
 
     // open rooms first, then the half-XP ones, then the next to open; closed ones last
     function sorted() {

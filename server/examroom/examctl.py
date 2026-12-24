@@ -308,7 +308,7 @@ def install_practice(a):
     mkdir(dst, 0o755)
     mkdir(dst / "scenarios", 0o755)
     mkdir(dst / "drills", 0o755)   # the Linux skill roadmap's drills (public, like the Easy to Hard scenarios)
-    for name in ("practice.py", "kit.py", "drillkit.py", "quizzes.py", "quests.py", "questkit.py", "escape.py", "testrooms.py", "collect.py", "runner.py"):
+    for name in ("practice.py", "kit.py", "drillkit.py", "quizzes.py", "quests.py", "questkit.py", "escape.py", "playground.py", "testrooms.py", "collect.py", "runner.py"):
         say(("[dry-run] " if DRY else "+ ") + "install %s -> %s" % (src / name, dst / name))
         if not DRY:
             shutil.copy2(src / name, dst / name)
@@ -324,6 +324,13 @@ def install_practice(a):
             shutil.copy2(f, dst / "drills" / f.name)
             os.chmod(dst / "drills" / f.name, 0o644)
     say("practice: %d drills" % len(drill_files))
+    mkdir(dst / "playgrounds", 0o755)   # the playground rooms' missions (public, like the scenarios)
+    play_files = sorted((src / "playgrounds").glob("*.py")) if (src / "playgrounds").is_dir() else []
+    for f in play_files:
+        if not DRY:
+            shutil.copy2(f, dst / "playgrounds" / f.name)
+            os.chmod(dst / "playgrounds" / f.name, 0o644)
+    say("practice: %d playground rooms" % len(play_files))
     private = sorted((src / "private").glob("*.py")) if (src / "private").is_dir() else []
     private = [f for f in private if not f.name.startswith("test")]
     mkdir(dst / "private", 0o750, "root", GROUP_EXAM)  # the Super challenges: students cannot read them

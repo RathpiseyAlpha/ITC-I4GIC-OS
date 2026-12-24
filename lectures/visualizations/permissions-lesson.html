@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script>try{var t=localStorage.getItem('os-theme')||'light';if(t==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
+<script src="viz-text.js"></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Linux file permissions — Teaching mode</title>
+<link rel="stylesheet" href="lesson-player.css">
+<link rel="stylesheet" href="os-theme.css">
+<style>
+  /* the same three colours as the Permission Playground: owner blue, group orange, others green-blue */
+  :root{--pb:#f0a35e} html[data-theme=light]{--pb:#b45309}
+  .cd .ln b.kpa,.cd .ln b.kpb,.cd .ln b.kpt{font-weight:700}
+  .strike{text-decoration:line-through;opacity:.45}
+</style>
+</head>
+<body>
+<header>
+  <a class="back" href="index.html">&larr; All visualizations</a>
+  <div><h1>Linux file permissions — Teaching mode</h1><div class="sub">Lab 6, before the playground. Click the picture or press → to go on; keys 1 to 9 open a part; at “Your turn”, answer on paper first.</div></div>
+</header>
+<div id="player"></div>
+
+<script src="lesson-player.js"></script>
+<script src="permission-sim.js?v=1"></script>
+<script>
+/* ======================================================================================
+   SHARED PIECES. A model m has sim (a small Linux, permission-sim.js) and log (what the terminal shows). Every line of
+   a terminal in this lesson is what the simulator answers; tools/test_permissions.cjs compares it with a real Linux.
+   Dara owns the files, Sokha is in the group class, Vanna is not.
+   ====================================================================================== */
+$('bMenu').textContent='☰ Parts';
+const WHO={dara:['Dara','pa','kpa'],sokha:['Sokha','pb','kpb'],vanna:['Vanna','pt','kpt']}, IDS=['dara','sokha','vanna'], SHIFT=[6,3,0], CO=['pa','pb','pt'];
+const N=u=>'<b class="'+WHO[u][2]+'">'+WHO[u][0]+'</b>';
+const OWNER='<b class="kpa">owner</b>', GROUP='<b class="kpb">group</b>', OTHERS='<b class="kpt">others</b>';
+const c1=s=>'<code>'+s+'</code>';
+const safe=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const world=(files,o={})=>({log:[], n:0, sim:new PermSim({users:{dara:['class'],sokha:['class'],vanna:['guests']}, user:'dara', umask:0o022,
+  home:{dara:'/home/dara',sokha:'/home/sokha',vanna:'/home/vanna'}, cwd:'/home/dara/lab', tree:{tmp:{m:0o1777,d:{}}, home:{d:{dara:{u:'dara',g:'class',d:{lab:{d:files}}}}}}}), ...o});
+/* sh('ls -l', …): steps that type a line; 'sokha: ls' types it as Sokha */
+const sh=(...lines)=>lines.map(l=>m=>{ const p=/^(\w+): (.*)$/.exec(l), u=p?p[1]:'dara', cmd=p?p[2]:l, s=m.sim;
+  if(s.user!==u){ s.stack=[]; s.user=u; }
+  m.log.push(['<b class="'+WHO[u][2]+'">'+u+'$</b> '+safe(cmd),'']);
+  s.run(cmd).out.split('\n').forEach(x=>{ if(x) m.log.push([safe(x),/denied|not permitted/i.test(x)?'bad':'']); }); });
+const clean=m=>{m.log=[];};
+const set=o=>m=>Object.assign(m,o);
+const term=(m,x,y,w,n)=>{ const l=m.log.slice(-n); return code('term',x,y,w,l.map(a=>a[0]).concat(Array(Math.max(0,n-l.length)).fill('')),{head:'terminal',mark:l.map(a=>a[1])}); };
+const modeOf=(m,p)=>m.sim.get('/home/dara/lab/'+p).m;
+const LET='rwxrwxrwx';
+/* The badge: the type and nine letters, in three colours. o.type '-' or 'd' or null; o.only: the one triad (0 to 2) that counts; o.last: another last letter (t) */
+function badge(v,k,mode,x,y,o={}){ const s=o.s||60, g=o.g||20, at=[]; let X=x;
+  if(o.type!==null){ v.push(letter(k+'t',X,y,o.type||'-','muted',{s,fs:Math.round(s*.55),st:o.only!=null?'off':''})); X+=s+g; }
+  for(let t=0;t<3;t++){ at.push([X,3*s+8]); for(let i=0;i<3;i++){ const on=mode>>(8-3*t-i)&1; if(o.upTo==null||t<o.upTo){ const last=o.last&&t===2&&i===2; v.push(letter(k+t+i,X+i*(s+4),y,last?o.last:on?LET[i]:'–',last?'bad':CO[t],{s,fs:Math.round(s*.55),st:o.only!=null&&o.only!==t?'off':''})); } } X+=3*(s+4)+g; }
+  return at; }
+const wide=(s,g,type=true)=>(type?s+g:0)+3*(3*(s+4)+g)-g;
+const person=(k,u,cx,cy,sub,o={})=>circ(k,cx,cy,o.r||52,WHO[u][0],{fs:o.fs||24,tone:o.tone||WHO[u][1],sub});
+const words=(b,dir)=>{ const w=(dir?['see the names','add and remove','go in']:['read','change','run']).filter((x,i)=>b>>(2-i)&1); return w.length?w.join(', '):'nothing'; };
+const sum=b=>[4,2,1].map(n=>b&n).join(' + ');
+const card=(k,x,y,w,h,title,sub,on,o={})=>({k,t:'card',x,y,w,h,title,sub,on,...o});
+
+/* ======================================================================================
+   OPENING
+   ====================================================================================== */
+const PARTS=[['1who','Users and groups','owner, group, others'],['2badge','Read the badge','nine letters, three people'],['3num','Three digits','r is 4, w is 2, x is 1'],['4chmod','Change it','chmod, without sudo'],['5rule','One triad only','how the kernel decides'],
+  ['6dirs','Folders are different','a window and a tunnel'],['7delete','Who may delete?','not the file: the folder'],['8umask','Born with a badge','umask'],['9audit','Find the open doors','find -perm']];
+scene({id:'start',title:'Linux file permissions'}, ()=>({s:0,n:0}), [
+  {cap:'Many people share one Linux computer. Who may open your files?', more:'At the end you can read, set and explain the nine letters that decide it.', do:[m=>{}]},
+  {cap:'For every request the kernel asks three questions.', dt:600, do:[1,2,3].map(n=>m=>{m.s=1;m.n=n})},
+  {cap:'Everything here works on <b class="kacc">your own files</b>. You never need sudo.', more:'sudo means “do it as the administrator”. The owner of a file is already allowed to change its permissions.', do:[m=>{m.s=2}]},
+  {cap:'Nine parts. Click one to go straight to it.', more:'The Permission Playground has nine missions in the same order: first the idea here, then your own hands.', dt:120, do:[3,6,9].map(n=>m=>{m.s=3;m.n=n})}
+], m=>{
+  if(m.s===0) return [txt('t1',140,190,1000,'Who may open this file?',{size:80,serif:1,align:'center'}), txt('t2',140,320,1000,'Users, groups and rwx',{size:34,color:'muted',align:'center'})];
+  if(m.s===1) return [['Who are you?','your user and your groups'],['Whose file is it?','one owner, one group'],['Which letters are there?','r, w, x for each kind of person']].slice(0,m.n).flatMap(([a,b],i)=>[circ('n'+i,250,160+i*150,42,''+(i+1),{tone:'hot',fs:34}), box('q'+i,330,104+i*150,700,112,{title:a,sub:b,fs:30,left:1})]);
+  if(m.s===2) return [box('a',120,170,480,260,{title:'Your files',fs:32,sub:'<span style="font-size:21px;line-height:1.7">read, change, delete them<br>chmod: change their permissions<br>umask: choose how new ones are born</span>',tone:'ok'}), box('b',680,170,480,260,{title:'Needs the administrator',fs:32,sub:'<span style="font-size:21px;line-height:1.7">chown: give a file to another user<br>make users and groups<br>change files of other people</span>',tone:'done'})];
+  return PARTS.slice(0,m.n).map(([id,a,b],i)=>card('p'+i,80+(i%3)*380,86+Math.floor(i/3)*160,360,140,(i+1)+'. '+a,b,()=>goTo(id)));
+});
+
+/* ======================================================================================
+   1. USERS AND GROUPS
+   ====================================================================================== */
+scene({id:'1who',short:'1',label:'Part 1',title:'Users and groups'}, ()=>world({'plan.txt':{t:'Friday: exam\n',m:0o640,u:'dara',g:'class'}},{file:''}), [
+  {cap:'Every person has a <b class="kacc">user</b>. A <b class="kacc">group</b> is a list of users.', more:'Dara and Sokha are in the group class. Vanna is not. One user may be in many groups.', dt:600, do:[1,2].map(n=>m=>{m.n=n})},
+  {tag:'run',cap:'The command '+c1('id')+' says who you are, and in which groups.', more:'Try it on the course server: your own name and your own groups are there.', dt:900, do:sh('dara: id','vanna: id')},
+  {tag:'run',cap:'Every file has <b>one owner</b> and <b>one group</b>. '+c1('ls -l')+' shows both.', more:'The person who makes a file is its owner. The group is normally the main group of that person.', dt:900, do:[clean,...sh('ls -l plan.txt'),set({file:'plan.txt',o:0})]},
+  {tag:'work',cap:'So for this file, everybody is one of three kinds: the '+OWNER+', the '+GROUP+', or '+OTHERS+'.', dt:700, do:[1,2,3].map(n=>m=>{m.o=n})},
+  {tag:'you',cap:N('sokha')+' makes a new file, notes.txt, with the group class. Who is the owner now? Who are the others?', do:[m=>{clean(m);m.file='notes.txt';m.o=0;m.swap=true;},...sh('sokha: touch /tmp/notes.txt')]},
+  {tag:'ans',cap:'Sokha is the '+OWNER+', Dara is in the '+GROUP+', Vanna is '+OTHERS+'.', more:'The kind belongs to the pair person and file. The same person is the owner of one file and others for the next one.', dt:600, do:[...sh('sokha: ls -l /tmp/notes.txt'),...[1,2,3].map(n=>m=>{m.o=n})]}
+], m=>{
+  const v=[]; if(m.n>1) v.push(box('grp',84,84,400,200,{tone:'ghost'}), txt('grpt',104,92,360,'group class',{size:19,color:'muted',weight:700}));
+  const own=m.swap?'sokha':'dara', kind={[own]:'owner',[m.swap?'dara':'sokha']:'group',vanna:'others'}, ord=m.swap?['sokha','dara','vanna']:IDS;
+  [['dara',190],['sokha',378],['vanna',600]].forEach(([u,x])=>v.push(circ('p'+u,x,200,62,WHO[u][0],{fs:26,tone:m.file&&m.o>ord.indexOf(u)?CO[ord.indexOf(u)]:'plain',sub:m.file&&m.o>ord.indexOf(u)?kind[u]:''})));
+  if(m.file) v.push(box('file',800,110,400,150,{title:'📄 '+m.file,fs:28,sub:'<span style="font-size:21px">owner <b class="kpa">'+(m.swap&&!m.o?'?':own)+'</b> &nbsp; group <b class="kpb">class</b></span>'}));
+  v.push(term(m,84,330,1116,6)); return v;
+});
+
+/* ======================================================================================
+   2. THE BADGE
+   ====================================================================================== */
+const S2=64, X2=(1280-wide(S2,24))/2;
+scene({id:'2badge',short:'2',label:'Part 2',title:'Read the badge'}, ()=>world({'hello.sh':{t:'#!/bin/bash\necho Hello\n',m:0o754},'plan.txt':{t:'Friday: exam\n',m:0o640},photos:{m:0o750,d:{'cat.txt':{t:'a cat\n',m:0o644}}}},{b:null,mean:0,say:false}), [
+  {tag:'run',cap:'Every file wears a badge. It is the first column of '+c1('ls -l')+'.', do:sh('ls -l')},
+  {tag:'work',cap:'Look at hello.sh. The very first character is the <b class="kacc">type</b>: - is a file, d is a folder.', do:[m=>{m.b='hello.sh';m.tri=0}]},
+  {tag:'work',cap:'Then three times three letters: a triad for the '+OWNER+', one for the '+GROUP+', one for '+OTHERS+'.', more:'Always in this order. The letters are always r, w, x, in this order too. A dash means: this right is missing.', dt:700, do:[1,2,3].map(n=>m=>{m.tri=n})},
+  {tag:'work',cap:'On a file: <b>r</b> read it, <b>w</b> change it, <b>x</b> run it as a program.', do:[m=>{m.mean=1}]},
+  {tag:'you',cap:'Say it in words: what may '+N('dara')+', '+N('sokha')+' and '+N('vanna')+' do with hello.sh?', do:[m=>{}]},
+  {tag:'ans',cap:'Three triads, three sentences.', dt:600, do:[1,2,3].map(n=>m=>{m.mean=0;m.say=n})},
+  {tag:'you',cap:'Now the last line, photos. What is it, and who gets in?', do:[m=>{m.b='photos';m.say=0}]},
+  {tag:'ans',cap:'A <b class="kacc">folder</b>: the first letter is d. The class may look and go in; others get nothing.', more:'On a folder the three letters mean something a little different. That is part 6.', dt:600, do:[1,2,3].map(n=>m=>{m.say=n})}
+], m=>{
+  const v=[term(m,210,60,860,5)];
+  if(m.b){ const f=m.sim.get('/home/dara/lab/'+m.b), dir=!!f.d, at=badge(v,'b',f.m,X2,300,{s:S2,g:24,type:dir?'d':'-',upTo:m.tri});
+    v.push(txt('ty',X2-20,372,S2+40,dir?'folder':'file',{size:19,color:'muted',align:'center',weight:700}));
+    at.slice(0,m.tri).forEach(([x,w],t)=>{ v.push(txt('l'+t,x,372,w,['owner','group','others'][t],{size:22,align:'center',color:CO[t],weight:700}));
+      if(m.say>t) v.push(box('s'+t,90+t*375,440,350,104,{title:WHO[IDS[t]][0]+(words(f.m>>SHIFT[t]&7,dir)==='nothing'?' may do':' may'),sub:'<span style="font-size:21px;color:var(--ink)">'+words(f.m>>SHIFT[t]&7,dir)+'</span>',tone:CO[t]})); }); }
+  if(m.mean) [['r','read it','cat hello.sh'],['w','change it','nano hello.sh'],['x','run it','./hello.sh']].forEach(([l,a,b],i)=>v.push(box('m'+i,90+i*375,440,350,104,{title:l+' &nbsp;'+a,sub:'<code style="font-size:18px">'+b+'</code>',tone:'hot'})));
+  return v;
+});
+
+/* ======================================================================================
+   3. NUMBERS
+   ====================================================================================== */
+const S3=72, X3=(1280-wide(S3,40,false))/2;
+const ask3=(cap,mode,say,more)=>[{tag:'you',cap,do:[set({mode,sum:0,tab:true,big:false,hide:false})]},{tag:'ans',cap:'<b class="kok">'+PermSim.oct(mode)+'</b>: '+say,more,dt:500,do:[1,2,3].map(n=>m=>{m.sum=n})}];
+scene({id:'3num',short:'3',label:'Part 3',title:'Three digits'}, ()=>({mode:0o754,sum:0,val:0,tab:false}), [
+  {tag:'work',cap:'Nine letters are long to write. Give each letter a value: <b>r is 4, w is 2, x is 1</b>.', do:[m=>{},m=>{m.val=1}]},
+  {tag:'work',cap:'Add the values in each triad. The badge becomes three digits: <b class="kacc">754</b>.', dt:800, do:[1,2,3].map(n=>m=>{m.sum=n})},
+  {tag:'work',cap:'Each sum has only one meaning. Eight digits, eight badges.', more:'r, w and x are three switches, on or off: a three-bit binary number. 5 can only be 4 + 1, so r-x.', do:[m=>{m.tab=true}]},
+  ...ask3('Which number is this badge?',0o640,'rw- is 6, r-- is 4, --- is 0.','The owner reads and changes, the group reads, others get nothing.'),
+  ...ask3('And this one?',0o711,'rwx is 7, and x alone is 1, twice.','The owner may do everything. Everybody else may only use x.'),
+  {tag:'you',cap:'Now the other way: which letters are <b class="kacc">750</b>?', do:[set({mode:0o750,sum:3,hide:true})]},
+  {tag:'ans',cap:'<b class="kok">rwx r-x ---</b>', more:'7 is 4+2+1, 5 is 4+1, 0 is nothing. Many private project folders look like this.', do:[m=>{m.hide=false}]},
+  {tag:'trap',cap:'<b class="kbad">777</b> lets everybody change the file. It is never the answer to “Permission denied”.', more:'It makes the message go away, because it removes the lock. Ask instead: who needs which letter?', do:[set({mode:0o777,sum:3})]}
+], m=>{
+  const v=[], at=m.hide?[0,1,2].map(t=>[X3+t*(3*(S3+4)+40),3*S3+8]):badge(v,'b',m.mode,X3,100,{s:S3,g:40,type:null});
+  if(m.hide) at.forEach(([x],t)=>[0,1,2].forEach(i=>v.push(slot('h'+t+i,x+i*(S3+4),100,S3,S3,'?',{tone:'ghost'}))));
+  at.forEach(([x,w],t)=>{ const b=m.mode>>SHIFT[t]&7;
+    v.push(txt('w'+t,x,64,w,['owner','group','others'][t],{size:21,color:CO[t],weight:700,align:'center'}));
+    if(m.val) v.push(txt('v'+t,x,182,w,'4 &nbsp;&nbsp;&nbsp; 2 &nbsp;&nbsp;&nbsp; 1',{size:25,color:'muted',align:'center',weight:700}));
+    if(m.sum>t) v.push(box('s'+t,x,226,w,120,{title:''+b,fs:52,sub:m.hide?'':'<span style="font-size:20px">'+sum(b)+'</span>',tone:m.mode===0o777?'bad':CO[t]})); });
+  if(m.tab) for(let i=0;i<8;i++) v.push(box('t'+i,64+i*146,400,132,96,{title:''+i,fs:32,sub:'<span style="font:700 21px var(--mono)">'+LET.slice(0,3).split('').map((c,j)=>i>>(2-j)&1?c:'–').join('')+'</span>',tone:!m.hide&&m.sum&&[6,3,0].slice(0,m.sum).some(s=>(m.mode>>s&7)===i)?'hot':'plain'}));
+  return v;
+});
+
+/* ======================================================================================
+   4. CHMOD
+   ====================================================================================== */
+scene({id:'4chmod',short:'4',label:'Part 4',title:'Change it: chmod'}, ()=>world({'plan.txt':{t:'Friday: exam\n',m:0o644},'hello.sh':{t:'#!/bin/bash\necho Hello\n',m:0o644}},{f:'plan.txt'}), [
+  {tag:'work',cap:c1('chmod')+' changes the badge. With a <b class="kacc">number</b> you set all nine letters at once.', more:'“Dara reads and changes, the class reads, others get nothing” is 640.', dt:1100, do:[...sh('ls -l plan.txt','chmod 640 plan.txt'),m=>{m.how='num'},...sh('ls -l plan.txt')]},
+  {tag:'work',cap:'With <b class="kacc">letters</b> you change only what you name. The rest stays as it is.', more:'Who: u (user, the owner), g (group), o (others), a (all). Then + give, - take away, or = exactly this. Then r, w, x.', dt:1200, do:[m=>{clean(m);m.how='let'},...sh('chmod g+w plan.txt','chmod o=r plan.txt','chmod g-w plan.txt')]},
+  {tag:'bad',cap:N('sokha')+' tries it on Dara’s file: <b class="kbad">not permitted</b>. Only the owner may use chmod.', more:'And the administrator. Being in the group is not enough, not even with w: w is for the text, not for the badge.', do:[clean,...sh('sokha: chmod 666 plan.txt')]},
+  {tag:'bad',cap:'Even the owner cannot give a file away: '+c1('chown')+' needs the administrator.', more:'So in this lab we use chmod all the time, and chown only to read its error message.', do:sh('chown sokha plan.txt')},
+  {tag:'run',cap:'hello.sh is a program, but it does not start. Which right is missing?', dt:900, do:[m=>{clean(m);m.how='';m.f='hello.sh'},...sh('ls -l hello.sh','./hello.sh')]},
+  {tag:'you',cap:'Write the command: only '+N('dara')+' may run hello.sh, and nothing else changes.', do:[m=>{}]},
+  {tag:'ans',cap:'<b class="kok">chmod u+x hello.sh</b>, and it runs.', more:'chmod 744 hello.sh does the same here. With letters you do not have to know the old number.', dt:1100, do:[m=>{m.how='ux'},...sh('chmod u+x hello.sh','./hello.sh')]}
+], m=>{
+  const v=[term(m,60,330,1160,7)], s=46, x=60, X2=690; v.push(txt('fn',x,60,470,'📄 '+m.f,{size:25,weight:700}));
+  badge(v,'b',modeOf(m,m.f),x,104,{s,g:18}).forEach(([X,w],t)=>v.push(txt('l'+t,X,160,w,['owner','group','others'][t],{size:19,align:'center',color:CO[t],weight:700}), txt('d'+t,X,188,w,''+(modeOf(m,m.f)>>SHIFT[t]&7),{size:46,align:'center',weight:800,color:CO[t]})));
+  if(m.how==='num') v.push(box('h1',X2,104,530,150,{title:'chmod 640 plan.txt',mono:1,fs:32,sub:'<span style="font-size:22px"><b class="kpa">6</b> owner &nbsp; <b class="kpb">4</b> group &nbsp; <b class="kpt">0</b> others</span>',tone:'hot'}));
+  if(m.how==='let'||m.how==='ux') [['who','u','u g o a'],['do what','+','+ - ='],['the right','x','r w x']].forEach(([a,b,c],i)=>v.push(box('k'+i,X2+i*180,104,166,150,{title:m.how==='ux'?b:c,mono:1,fs:32,sub:'<span style="font-size:21px">'+a+'</span>',tone:'hot'})));
+  return v;
+});
+
+/* ======================================================================================
+   5. ONE TRIAD ONLY
+   ====================================================================================== */
+const rule=(u,n)=>Array.from({length:n},(_,i)=>m=>{m.u=u;m.q=i+1;});
+scene({id:'5rule',short:'5',label:'Part 5',title:'One triad only'}, ()=>world({'plan.txt':{t:'Friday: exam\n',m:0o640},'quiz.txt':{t:'ten questions\n',m:0o044}},{f:'plan.txt',u:'',q:0}), [
+  {tag:'q',cap:'Somebody wants to read plan.txt. The kernel must choose a triad. How?', do:[m=>{}]},
+  {tag:'work',cap:N('dara')+': the owner? <b class="kok">Yes.</b> Use the first triad, and stop.', dt:900, do:[...rule('dara',1),...sh('cat plan.txt')]},
+  {tag:'work',cap:N('sokha')+': the owner? No. In the group? <b class="kok">Yes.</b> Use the second triad, and stop.', dt:900, do:[clean,...rule('sokha',2),...sh('sokha: cat plan.txt')]},
+  {tag:'work',cap:N('vanna')+': the owner? No. In the group? No. Then the third triad.', more:'Three dashes: no read. The kernel does not look anywhere else.', dt:900, do:[clean,...rule('vanna',3),...sh('vanna: cat plan.txt')]},
+  {tag:'you',cap:'quiz.txt is a strange one. Dara is its owner. May '+N('dara')+' read it? May '+N('vanna')+'?', do:[m=>{clean(m);m.f='quiz.txt';m.u='';m.q=0}]},
+  {tag:'run',cap:N('vanna')+' may. '+N('dara')+', the owner, <b class="kbad">may not</b>.', dt:1100, do:[...rule('vanna',3),...sh('vanna: cat quiz.txt'),...rule('dara',1),...sh('dara: cat quiz.txt')]},
+  {tag:'ans',cap:'The first triad that fits decides, <b class="kacc">alone</b>. Linux never adds the triads up.', more:'So “but others may read it!” does not help the owner.', do:[m=>{}]},
+  {tag:'run',cap:'Dara is still the owner, so '+c1('chmod u+r')+' works, and the file opens.', more:'You cannot read the file, but you may change its badge: these are two different rights.', dt:1000, do:[clean,...sh('chmod u+r quiz.txt','cat quiz.txt')]},
+  {tag:'ex',cap:'One user passes almost every check: <b class="kacc">root</b>, the administrator.', more:'That is what sudo gives, and why few people have it. On a shared server, the letters protect you from everybody except the administrator.', do:[m=>{m.u='';m.q=0}]}
+], m=>{
+  const mode=modeOf(m,m.f), v=[txt('fn',800,62,440,'📄 '+m.f+' &nbsp;<span style="color:var(--muted)">owner dara, group class</span>',{size:20,weight:700})], Q=['Is it the owner?','Is it in the group?','Everybody else'], Y=t=>92+t*116;
+  IDS.forEach((u,i)=>v.push(circ('p'+u,110,Y(i)+42,46,WHO[u][0],{fs:21,tone:m.u&&m.u!==u?'done':WHO[u][1]})));
+  for(let t=0;t<3;t++){ const on=m.q>t, hit=m.u&&m.q===t+1&&t===IDS.indexOf(m.u), b=mode>>SHIFT[t]&7;
+    v.push(box('q'+t,300,Y(t),330,84,{title:Q[t],fs:25,sub:on&&t<2?(hit?'yes: use this triad, and stop':'no: ask the next question'):'',tone:hit?CO[t]:on?'done':'plain'}));
+    [0,1,2].forEach(i=>v.push(letter('b'+t+i,820+i*76,Y(t)+8,b>>(2-i)&1?'rwx'[i]:'–',CO[t],{s:68,fs:36,st:m.u&&!hit?'off':''})));
+    if(t<2) v.push(arr('d'+t,[[465,Y(t)+88],[465,Y(t+1)-6]],{c:m.q>t+1?'acc':'muted'}));
+    if(hit) v.push(arr('hit',[[636,Y(t)+42],[808,Y(t)+42]],{c:CO[t],wd:6}), pill('ans',1070,Y(t)+20,b&4?'✓ may read':'✗ may not',{tone:b&4?'ok':'bad'})); }
+  if(m.u) v.push(arr('ask',[[164,Y(IDS.indexOf(m.u))+42],[292,Y(0)+42]],{c:WHO[m.u][1],curve:'h',dash:1}));
+  v.push(term(m,60,446,1160,3)); return v;
+});
+
+/* ======================================================================================
+   6. FOLDERS
+   ====================================================================================== */
+const six=()=>world({photos:{m:0o755,d:{'beach.txt':{t:'sun and sand\n',m:0o644},'party.txt':{t:'cake\n',m:0o644}}}},{v:'list',n:0});
+scene({id:'6dirs',short:'6',label:'Part 6',title:'Folders are different'}, six, [
+  {tag:'work',cap:'A folder is a <b class="kacc">list of names</b>. Each name leads to a file.', more:'The text of beach.txt is not in the folder. Only its name is.', do:[m=>{}]},
+  {tag:'work',cap:'So the letters mean: <b>r</b> read the list, <b>w</b> change the list, <b>x</b> go through it.', more:'w on a folder makes, renames and deletes names, and it works only together with x.', dt:700, do:[1,2,3].map(n=>m=>{m.n=n})},
+  {tag:'run',cap:'Only r: a <b class="kacc">window</b>. You see the names, but you cannot reach the files.', more:'cat fails, although beach.txt itself is rw-r--r--. The way to it is closed. (On the server, ls prints the names and also says “cannot access”.)', dt:1100, do:[m=>{m.n=0;m.v='try'},...sh('chmod 444 photos','ls photos','cat photos/beach.txt')]},
+  {tag:'run',cap:'Only x: a dark <b class="kacc">tunnel</b>. No list, but whoever knows the name gets through.', more:'A web server often gets only x on a home folder: it reaches the page it was asked for, but it cannot look around.', dt:1100, do:[clean,...sh('chmod 111 photos','ls photos','cat photos/beach.txt')]},
+  {tag:'you',cap:N('sokha')+' wants to read /home/dara/lab/key.txt. Which letters must be there, and where?', do:[m=>{clean(m);m.v='path';m.n=0}]},
+  {tag:'ans',cap:'<b class="kok">x on every folder on the way</b>, and r on the file itself.', more:'If one folder has no x for Sokha, the answer is no, whatever the file says. This is the first thing to check after “Permission denied”.', dt:500, do:[1,2,3,4,5].map(n=>m=>{m.n=n})},
+  {tag:'ex',cap:'Folders usually have r and x together: <b>755</b> open, <b>750</b> for the group, <b>700</b> private.', more:'For a folder, 644 is almost always a mistake: a list that nobody can go through.', do:[m=>{m.v='usual'}]}
+], m=>{
+  if(m.v==='path') return [['/','folder'],['home','folder'],['dara','folder'],['lab','folder'],['key.txt','file']].flatMap(([a,b],i)=>[box('w'+i,56+i*240,190,200,110,{title:(b==='file'?'📄 ':'📁 ')+a,sub:b,fs:27}), i<4&&arr('a'+i,[[260+i*240,245],[290+i*240,245]],{c:'muted'}),
+    m.n>i&&letter('l'+i,121+i*240,330,b==='file'?'r':'x','ok',{s:70,fs:40})]).filter(Boolean).concat(m.n>4?[note('nt',240,460,800,'cd / open / run something inside: x on the way, every time',{tone:'ok'})]:[]);
+  if(m.v==='usual') return [['755','rwxr-xr-x','everybody may look and go in','a public web page'],['750','rwxr-x---','the group may look and go in','a team project'],['700','rwx------','only you','private notes, ~/.ssh']].map(([a,b,c,d],i)=>box('u'+i,70+i*390,130,360,290,{title:'<span style="font-size:60px">'+a+'</span>',sub:'<span style="font:700 26px var(--mono);color:var(--ink)">'+b+'</span><br><br><span style="font-size:21px">'+c+'<br>'+d+'</span>',tone:['hot','pb','pa'][i]}));
+  const v=[], open=m.v==='try', md=modeOf(m,'photos'), r=md>>8&1, x=md>>6&1, names=['beach.txt','party.txt'];
+  v.push(box('fold',70,64,360,240,{tone:open?'plain':'hot'}), txt('ft',90,74,320,'📁 photos',{size:26,weight:700}));
+  names.forEach((n,i)=>{ v.push(slot('n'+i,95,122+i*86,310,66,open&&!r?'?????':n,{tone:open&&!r?'ghost':'full'}), box('f'+i,800,122+i*86,400,66,{title:'📄 '+(i?'cake':'sun and sand'),fs:23,tone:open&&!x?'done':'plain'}), arr('a'+i,[[412,155+i*86],[790,155+i*86]],{c:open&&!x?'bad':'acc',dash:open&&!x})); });
+  if(open){ badge(v,'b',md,70,318,{s:44,g:14,type:'d'}); v.push(txt('wt',800,74,400,x?'the way in is open':'<span class="kbad">no x: the way is closed</span>',{size:21,color:'muted',weight:700}), term(m,70,376,1130,5)); }
+  else [['r','read the list','ls photos'],['w','change the list','touch, mv, rm'],['x','go through','cd photos, cat photos/beach.txt']].slice(0,m.n).forEach(([l,a,b],i)=>v.push(box('m'+i,70+i*385,380,360,130,{title:l+' &nbsp;'+a,fs:28,sub:'<code style="font-size:18px">'+b+'</code>',tone:'hot'})));
+  return v;
+});
+
+/* ======================================================================================
+   7. DELETE
+   ====================================================================================== */
+scene({id:'7delete',short:'7',label:'Part 7',title:'Who may delete?'}, ()=>world({shelf:{m:0o775,d:{'old.txt':{t:'old\n',m:0o444},'keep.txt':{t:'keep\n',m:0o444}}}},{v:'shelf'}), [
+  {tag:'q',cap:'old.txt belongs to '+N('dara')+', and nobody may write to it. The folder shelf is open for the class.', do:sh('ls -ld shelf','ls -l shelf')},
+  {tag:'you',cap:'May '+N('sokha')+' delete old.txt?', do:[m=>{}]},
+  {tag:'run',cap:'<b class="kacc">Yes.</b> The file is gone, although it was r--r--r-- and not Sokha’s.', dt:1200, do:sh('sokha: rm -f shelf/old.txt','sokha: ls shelf')},
+  {tag:'work',cap:'Deleting crosses a name off the list. The list belongs to the folder, so the <b class="kacc">folder</b> needs w and x.', more:'The badge of the file is not asked. rm only shows a friendly question first when the file is write-protected.', do:[m=>{m.rule=true}]},
+  {tag:'run',cap:'The other way round: close the shelf, and even '+N('dara')+' cannot delete keep.txt.', more:'Dara may write in keep.txt now (666), but may not remove its name.', dt:1100, do:[clean,...sh('chmod 666 shelf/keep.txt','chmod 555 shelf','rm shelf/keep.txt')]},
+  {tag:'ans',cap:'To protect a file from <b>changes</b>, look at the file. To protect it from <b>deleting</b>, look at its folder.', do:[m=>{}]},
+  {tag:'ex',cap:'In /tmp everybody may write. The <b class="kacc">sticky bit</b> t saves your files there.', more:'With t on a folder, only the owner of a file (or of the folder) may delete it. Without it, anybody could remove your files in /tmp.', dt:1100, do:[m=>{clean(m);m.v='tmp'},...sh('ls -ld /tmp','vanna: touch /tmp/mine.txt','sokha: rm -f /tmp/mine.txt')]}
+], m=>{
+  const v=[], tmp=m.v==='tmp', f=m.sim.get(tmp?'/tmp':'/home/dara/lab/shelf'), names=tmp?['mine.txt']:['old.txt','keep.txt'];
+  v.push(box('sh',50,72,400,236,{tone:'plain'}), txt('st',72,84,360,tmp?'📁 /tmp':'📁 shelf',{size:26,weight:700}));
+  names.forEach((n,i)=>{ const there=!!f.d[n], md=there?PermSim.letters(f.d[n].m,false).slice(-9):''; if(there||!tmp) v.push(slot('n'+i,72,134+i*82,356,64,there?n+' <span style="font-size:17px;color:var(--muted);margin-left:14px">'+md+'</span>':'<span class="strike">'+n+'</span>',{tone:there?'full':'ghost'})); });
+  const at=badge(v,'b',f.m,520,120,{s:58,g:18,type:'d',last:tmp?'t':''});
+  at.forEach(([x,w],t)=>v.push(txt('l'+t,x,186,w,['owner','group','others'][t],{size:20,align:'center',color:CO[t],weight:700})));
+  if(m.rule) v.push(note('nt',520,238,680,tmp?'t: only the owner of the file may remove it':'the badge of the folder decides who may delete',{tone:'hot'}));
+  v.push(term(m,50,334,1150,7)); return v;
+});
+
+/* ======================================================================================
+   8. UMASK
+   ====================================================================================== */
+const born=(base,um)=>set({base,um,row:1});
+scene({id:'8umask',short:'8',label:'Part 8',title:'Born with a badge'}, ()=>world({},{row:0,base:0o666,um:0o022}), [
+  {tag:'q',cap:'Nobody typed chmod, but a new file already has a badge. Where does it come from?', dt:900, do:sh('touch new.txt','mkdir new','ls -l')},
+  {tag:'work',cap:'New files start from <b>666</b>. The <b class="kacc">umask</b> then takes letters away. Here it is 022.', more:'022 means: nothing from the owner, w from the group, w from others.', dt:900, do:[1,2,3].map(n=>m=>{m.row=n})},
+  {tag:'work',cap:'New folders start from <b>777</b>, because a folder without x is useless. Same umask: 755.', more:'A new file never gets x by itself: a text is not a program until you say so.', dt:900, do:[born(0o777,0o022),m=>{m.row=2},m=>{m.row=3}]},
+  {tag:'you',cap:'With '+c1('umask 027')+': which number does a new file get? And a new folder?', do:[m=>{clean(m);born(0o666,0o027)(m);m.row=2}]},
+  {tag:'ans',cap:'<b class="kok">640</b> for the file, <b class="kok">750</b> for the folder: private from birth, and the group may look.', dt:900, do:[m=>{m.row=3},...sh('umask 027','touch a.txt','mkdir a','ls -ld a a.txt')]},
+  {tag:'trap',cap:'It looks like a subtraction, but it is not. umask 033 and a file: 666 − 033 = <span class="strike">633</span>?', more:'You can only take away what is there. A new file has no x, so nothing happens to x: the result is 644.', dt:1000, do:[m=>{clean(m);born(0o666,0o033)(m);m.row=2},m=>{m.row=3},...sh('umask 033','touch b.txt','ls -l b.txt')]},
+  {tag:'ex',cap:'The umask belongs to one terminal. It changes nothing that already exists.', more:'chmod after the fact leaves a short moment in which others can look. With umask 077 a secret file is never open, not even for a moment.', do:[clean,...sh('umask 077','echo secret > key.txt','ls -l key.txt')].concat([set({um:0o077,base:0o666,row:3})])}
+], m=>{
+  const v=[], s=54, x=150, w=wide(s,22,false), R=[['starts from',m.base],['umask takes away',m.um],['born with',m.base&~m.um]];
+  if(m.row) R.slice(0,m.row).forEach(([t,md],i)=>{ const y=78+i*82;
+    v.push(txt('t'+i,x-110,y+13,190,t,{size:21,color:'muted',weight:700,align:'right'}), txt('o'+i,x+w+130,y+2,120,PermSim.oct(md),{size:42,weight:800,color:i===1?'bad':i===2?'ok':'ink'}));
+    for(let k=0;k<9;k++){ const on=md>>(8-k)&1, X=x+104+k*(s+4)+Math.floor(k/3)*22; v.push(letter('r'+i+k,X,y,i===1?(on?LET[k]:'·'):(on?LET[k]:'–'),i===1?'muted':CO[Math.floor(k/3)],{s,fs:29,st:i===1?(on?'no':'off'):on?'':'off'})); } });
+  if(m.row) v.push(box('kind',960,120,250,150,{title:m.base===0o777?'📁 a folder':'📄 a file',fs:28,sub:'starts from '+PermSim.oct(m.base),tone:'plain'}));
+  v.push(term(m,110,342,1100,6)); return v;
+});
+
+/* ======================================================================================
+   9. AUDIT
+   ====================================================================================== */
+const proj=()=>world({web:{m:0o755,d:{'index.html':{t:'<h1>\n',m:0o644},'style.css':{t:'\n',m:0o646}}},data:{m:0o757,d:{'marks.csv':{t:'\n',m:0o600},'names.csv':{t:'\n',m:0o640}}},'run.sh':{t:'\n',m:0o755}},{n:0});
+scene({id:'9audit',short:'9',label:'Part 9',title:'Find the open doors'}, proj, [
+  {tag:'q',cap:'A project with many files. In which places may '+OTHERS+' write?', do:sh('ls -l','ls -l data','ls -l web')},
+  {tag:'work',cap:c1('find')+' walks through every folder and prints what passes a test.', more:'The minus before o=w means “at least this”: whatever the other letters are. The dot means: start here.', dt:600, do:[clean,...[1,2,3].map(n=>m=>{m.n=n})]},
+  {tag:'run',cap:'Two answers in one line: a file, and a whole <b class="kacc">folder</b>.', more:'The folder is worse: there, everybody may add and delete files.', do:sh('find . -perm -o=w')},
+  {tag:'you',cap:'Close both. Which command changes only this one right?', do:[m=>{}]},
+  {tag:'ans',cap:'<b class="kok">chmod o-w</b>. Then ask find again: no output means no open door.', more:'With many results: find . -perm -o=w -exec chmod o-w {} +', dt:1100, do:sh('chmod o-w data web/style.css','find . -perm -o=w')},
+  {tag:'trap',cap:'The quick fix: '+c1('chmod -R 755 .')+' It <b class="kbad">opens the private files</b> for everybody.', more:'marks.csv was 600: only Dara. Now everybody may read it, and every text file is a “program”.', dt:1200, do:[clean,...sh('ls -l data','chmod -R 755 .','ls -l data')]},
+  {tag:'ans',cap:'The rule of the professionals: give each person what the work needs, and <b class="kacc">nothing more</b>.', more:'It has a name: least privilege. Who needs it? What for? Which letter is that? Give this one letter.', dt:500, do:[1,2,3].map(n=>m=>{m.end=n})}
+], m=>{
+  if(m.end) return [['Who needs it?','you, the group, or others','u &nbsp; g &nbsp; o'],['What for?','read, change, run, go in','r &nbsp; w &nbsp; x'],['Give only that','and look again with ls -l','chmod g+r file']].slice(0,m.end).map(([a,b,c],i)=>box('e'+i,70+i*390,170,360,220,{title:a,fs:32,sub:'<span style="font-size:21px">'+b+'</span><br><br><span style="font:700 26px var(--mono);color:var(--ink)">'+c+'</span>',tone:'ok'}));
+  const v=[]; if(!m.n) return [term(m,150,60,980,14)];
+  [['find .','start in this folder'],['-perm','test the badge'],['-o=w','others have at least w']].slice(0,m.n).forEach(([a,b],i)=>v.push(box('k'+i,90+i*375,90,350,120,{title:a,mono:1,fs:32,sub:'<span style="font-size:20px">'+b+'</span>',tone:'hot'})));
+  v.push(term(m,90,240,1100,9)); return v;
+});
+
+/* ======================================================================================
+   CLOSING
+   ====================================================================================== */
+const KEEP=['owner, group, others: depends on the file','type, then three triads of r w x','4 + 2 + 1: 640, 644, 750, 755','a number sets all, letters change one','the first triad that fits, alone','r the names, x the way, w add and remove','the folder decides, not the file','666 or 777, without the umask','find . -perm -o=w, then chmod o-w'];
+scene({id:'end',title:'What to remember'}, ()=>({s:0,n:0}), [
+  {cap:'The whole lesson on one page. Click a card to see it again.', dt:100, do:[3,6,9].map(n=>m=>{m.n=n})},
+  {cap:'Check yourself: close your notes and answer these four.', dt:450, do:[1,2,3,4].map(n=>m=>{m.s=1;m.n=n})},
+  {cap:'Now your own hands: nine missions in the same order as these nine parts.', more:'The practice version runs in the browser and saves nothing. The quiz room uses your own account on the server, and gives XP.', do:[m=>{m.s=2}]}
+], m=>{
+  if(m.s===0) return PARTS.slice(0,m.n).map(([id,a],i)=>card('p'+i,60+(i%3)*392,72+Math.floor(i/3)*170,376,154,(i+1)+'. '+a,'<span style="font-size:19px">'+KEEP[i]+'</span>',()=>goTo(id)));
+  if(m.s===1) return [['What does 750 mean on a folder, in three sentences?','3 and 6'],['A file is ---r--r-- and it is yours. Can you read it? What can you do?','5'],['The file is r--r--r--. How can somebody still delete it?','7'],['“Permission denied” on a file with rw-r--r--. Where do you look next?','6']].slice(0,m.n)
+    .flatMap(([q,w],i)=>[circ('cn'+i,110,140+i*116,34,''+(i+1),{tone:'ok',fs:28}), box('cq'+i,170,96+i*116,850,92,{title:q,left:1,fs:23}), note('cw'+i,1040,116+i*116,180,'part '+w)]);
+  return [link('l1',90,170,340,190,'permission-playground.html','Permission Playground ↗','practise in the browser'), link('l2',470,170,340,190,'../../quiz-rooms.html','Quiz rooms ↗','the class room, with XP'), link('l3',850,170,340,190,'../../index.html#view/labs/lab6/lab6-instruction.md','Lab 6 ↗','users, groups and permissions')];
+});
+startLesson();
+</script>
+</body>
+</html>

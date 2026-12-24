@@ -239,7 +239,7 @@ def exercises():
 
 
 def exercise(sid):
-    return catalog().get(sid) or drills().get(sid) or escape_workspace(sid)
+    return catalog().get(sid) or drills().get(sid) or escape_workspace(sid) or playground_workspace(sid)
 
 
 def escape_workspace(sid):
@@ -252,6 +252,18 @@ def escape_workspace(sid):
         return escape.workspaces().get(sid)
     except Exception as e:
         print("[practice] escape rooms not loaded:", e, flush=True)
+        return None
+
+
+def playground_workspace(sid):
+    """The terminal folder of a playground room (playground.py pays its missions)."""
+    if not str(sid).startswith("play-"):
+        return None
+    try:
+        import playground   # here, not at the top: playground.py imports this module
+        return playground.workspaces().get(sid)
+    except Exception as e:
+        print("[practice] playground rooms not loaded:", e, flush=True)
         return None
 
 

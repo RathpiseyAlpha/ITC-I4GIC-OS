@@ -407,7 +407,7 @@
     // ?next=<page>; after a real login the portal sends them back. Only these pages are accepted.
     function loginReturnPage() {
         var next = new URLSearchParams(location.search).get('next') || '';
-        if (/^lectures\/visualizations\/[a-z-]+-quest\.html\?room=[a-z0-9-]+$/.test(next)) return next;   // a lecture quest room
+        if (/^lectures\/visualizations\/[a-z-]+-(quest|escape|playground)\.html\?room=[a-z0-9-]+$/.test(next)) return next;   // a quiz room's page
         return /^(exam|practice|exam-board|practice-board|quiz-rooms|quiz-board|quiz-test)\.html(\?[^#]*)?$/.test(next) ? next : '';
     }
 

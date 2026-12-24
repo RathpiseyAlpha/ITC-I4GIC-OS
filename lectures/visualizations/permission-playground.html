@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>try{var t=localStorage.getItem('os-theme')||'light';if(t==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Permission Playground — users, groups and rwx</title>
+<link rel="stylesheet" href="../../app/vendor/xterm/xterm.css">
+<style>
+  :root{--cu:#7db4ff;--cg:#f0a35e;--co:#5eead4} html[data-theme=light]{--cu:#1f5fd1;--cg:#b45309;--co:#0f766e}   /* owner, group, others: as in permissions-lesson.html */
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--sans)}
+  code,pre,kbd{font-family:var(--mono)}
+  code{background:var(--s3);padding:1px 6px;border-radius:6px;font-size:.92em;overflow-wrap:anywhere}
+  pre{margin:6px 0 0;background:var(--s1);border:1px solid var(--border);border-radius:10px;padding:10px 12px;font:500 14px/1.5 var(--mono);overflow-x:auto;white-space:pre}
+  button{font:inherit;cursor:pointer}
+  button:disabled{cursor:not-allowed;opacity:.55}
+  :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+  .btn{display:inline-block;border:1px solid var(--s6);background:var(--s4);color:var(--ink);border-radius:10px;padding:9px 14px;font-weight:600;text-decoration:none}
+  .btn:hover:not(:disabled){border-color:var(--accent)}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+  .btn.big{padding:13px 20px;font-size:17px}
+  .btn.ghost{background:transparent}
+  .btn.small{padding:5px 10px;font-size:14px}
+  .muted{color:var(--muted)}
+  header.top{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:14px 20px;border-bottom:1px solid var(--border);background:var(--panel)}
+  header.top h1{margin:0;font:500 26px/1.1 var(--serif)}
+  header.top .sub{color:var(--muted);font-size:14px}
+  header.top .back{color:var(--accent);text-decoration:none;font-weight:600;font-size:14px}
+  header.top .grow{flex:1}
+  .wrap{max-width:1040px;margin:0 auto;padding:18px 20px 90px;display:flex;flex-direction:column;gap:16px}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:18px 20px;box-shadow:var(--shadow)}
+  .card h2{margin:0 0 8px;font:500 24px/1.2 var(--serif)}
+  .card h3{margin:14px 0 6px;font:700 17px var(--sans)}
+  .card ul{margin:6px 0;padding-left:20px;line-height:1.6}
+  .note{padding:10px 14px;border-radius:12px;background:var(--s3);font-size:15px;margin:8px 0 0}
+  .note.bad{background:color-mix(in srgb,var(--bad) 14%,var(--panel));color:var(--bad);font-weight:600}
+  .note.good{background:color-mix(in srgb,var(--ok) 16%,var(--panel));color:var(--ok);font-weight:600}
+  .actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px}
+  .chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;background:var(--s3);font-size:13px;font-weight:600}
+  .chip.boss{background:color-mix(in srgb,var(--pick) 26%,var(--panel))}
+  .mlist{list-style:none;margin:8px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:8px}
+  .mlist li{display:flex;gap:10px;align-items:center;padding:8px 12px;border:1px solid var(--border);border-radius:12px;background:var(--s1)}
+  .mlist b{flex:1}
+  .num{display:inline-flex;align-items:center;justify-content:center;flex:none;width:28px;height:28px;border-radius:50%;background:var(--s4);font-weight:800;font-size:14px}
+  .num.done{background:var(--ok);color:var(--panel)}
+  /* the mission panel */
+  .bar{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--border)}
+  .bar .title{font:500 20px var(--serif)}
+  .bar .grow{flex:1}
+  .pills{display:flex;gap:6px;flex-wrap:wrap}
+  .pill{display:inline-flex;align-items:center;justify-content:center;min-width:36px;height:34px;padding:0 8px;border-radius:999px;border:2px solid transparent;background:var(--s3);color:var(--ink);font-weight:700;font-size:14px}
+  .pill.done{background:color-mix(in srgb,var(--ok) 24%,var(--panel));color:var(--ok)}
+  .pill.cur{border-color:var(--accent)}
+  .mission{display:flex;flex-direction:column;gap:12px}
+  .lockhead{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap}
+  .lockhead h2{margin:0;font:500 25px/1.2 var(--serif);flex:1 1 220px}
+  .goal{font-size:18px;margin:0}
+  .thought{border-left:4px solid var(--accent);padding:8px 12px;background:var(--s1);border-radius:0 10px 10px 0}
+  .ex{border-left:4px solid var(--pick);padding:8px 12px;background:var(--s1);border-radius:0 10px 10px 0}
+  .hd{display:block;margin-bottom:2px;font-weight:700}
+  ol.steps{margin:0;padding:0;list-style:none;counter-reset:st;display:flex;flex-direction:column;gap:8px}
+  ol.steps>li{counter-increment:st;display:grid;grid-template-columns:30px 1fr;gap:8px;align-items:start}
+  ol.steps>li::before{content:counter(st);display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--accent);color:var(--on-accent);font-weight:800;font-size:14px;margin-top:1px}
+  ol.steps>li>div{min-width:0}
+  ol.steps ul{margin:4px 0;padding-left:18px}
+  .fields{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+  .fields label{display:flex;flex-direction:column;gap:4px;font:600 14px var(--mono)}
+  .fields input{font:600 20px var(--mono);padding:8px 10px;border-radius:10px;border:2px solid var(--s6);background:var(--panel);color:var(--ink);width:6em}
+  .fields input.good{border-color:var(--ok)} .fields input.bad{border-color:var(--bad)}
+  .hints{display:flex;flex-direction:column;gap:6px}
+  .hints .h{padding:8px 12px;border-radius:10px;background:color-mix(in srgb,var(--pick) 14%,var(--panel));font-size:15px}
+  .checks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:15px}
+  .checks li{display:grid;grid-template-columns:24px 1fr;gap:6px}
+  .checks .y{color:var(--ok);font-weight:800} .checks .n{color:var(--bad);font-weight:800}
+  .checks .why{grid-column:2;color:var(--bad);font-size:14px}
+  /* mission 6 */
+  .tree{overflow-x:auto} .tree table{border-collapse:collapse;font:500 15px/1.5 var(--mono);white-space:pre}
+  .tree td{padding:2px 14px 2px 0}
+  .cu{color:var(--cu)}.cg{color:var(--cg)}.co{color:var(--co)}
+  .asks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  .asks li{display:flex;gap:6px 12px;align-items:center;flex-wrap:wrap;padding:8px 12px;border:1px solid var(--border);border-radius:12px;background:var(--s1)}
+  .asks .q{flex:1 1 240px}
+  .asks .why{flex-basis:100%;font-size:14px;color:var(--muted)}
+  .yn{display:inline-flex;border:1px solid var(--s6);border-radius:10px;overflow:hidden}
+  .yn label{position:relative;padding:6px 14px;font-weight:700;cursor:pointer;background:var(--panel)}
+  .yn label+label{border-left:1px solid var(--s6)}
+  .yn input{position:absolute;inset:0;margin:0;opacity:0;pointer-events:none}
+  .yn label:has(input:checked){background:var(--accent);color:var(--on-accent)}
+  .yn label:has(input:focus-visible){outline:3px solid var(--accent);outline-offset:-3px}
+  .toast{position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:250;padding:12px 18px;border-radius:12px;background:var(--panel);border:2px solid var(--ok);box-shadow:var(--shadow);font-weight:700;display:none;max-width:90vw}
+  .themeBtn{position:fixed;right:16px;bottom:16px;z-index:120;background:var(--s4);color:var(--ink);border:1px solid var(--s6);border-radius:999px;padding:9px 15px;font:600 13px/1 var(--sans);cursor:pointer}
+  html.playing .toast{left:26%}   /* over the terminal, not over the mission */
+  /* the public page: a small Linux in the browser */
+  .play2{max-width:1440px;margin:0 auto;padding:14px 20px 90px;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px;align-items:start}
+  .leftcol{display:flex;flex-direction:column;gap:14px;position:sticky;top:12px}
+  .simbox{background:#0d1117;color:#c9d1d9;border-radius:14px;overflow:hidden;box-shadow:var(--shadow)}
+  .simhead{display:flex;gap:6px 10px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#161b22;font-size:14px;color:#aeb8c4}
+  .simhead button{border:1px solid #30363d;background:#0d1117;color:#c9d1d9;border-radius:999px;padding:4px 12px;font-weight:600}
+  .simhead button[aria-pressed=true]{background:#1f6feb;border-color:#1f6feb;color:#fff}
+  #simOut{height:min(38vh,360px);min-height:210px;overflow-y:auto;padding:10px 12px;font:500 14.5px/1.45 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;cursor:text}
+  #simOut .p{color:#7ee787} #simOut .c{color:#fff} #simOut .s{color:#d2a8ff}
+  #simOut form{display:flex;gap:0} #simOut form label{color:#7ee787;white-space:pre}
+  #simOut input{flex:1;min-width:6em;background:transparent;border:0;outline:0;padding:0;color:#fff;font:inherit;caret-color:#7ee787}
+  .xray{padding:12px 14px}
+  .xray h3{margin:0;font:700 16px var(--sans)}
+  .xray .rows{overflow-x:auto;margin-top:8px}
+  .xray table{border-collapse:collapse;width:100%;font-size:14px}
+  .xray th{font-size:12px;color:var(--muted);text-align:left;padding:2px 6px;font-weight:700;white-space:nowrap}
+  .xray td{padding:3px 6px;border-top:1px solid var(--border);white-space:nowrap}
+  .xray td.nm{font:600 14px var(--mono)}
+  .xray td.nm button{border:0;background:transparent;color:var(--ink);font:inherit;padding:2px 4px;border-radius:6px;text-align:left}
+  .xray tr.sel td{background:var(--s3)}
+  .tile{display:inline-flex;align-items:center;justify-content:center;width:24px;height:26px;margin-right:2px;border-radius:6px;border:1px solid var(--s6);background:var(--panel);color:var(--muted);font:700 14px var(--mono);padding:0}
+  .tile.on.u{background:#1f5fd1;border-color:#1f5fd1;color:#fff}.tile.on.g{background:#b45309;border-color:#b45309;color:#fff}.tile.on.o{background:#0f766e;border-color:#0f766e;color:#fff}
+  .who{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+  .who>div{border:1px solid var(--border);border-radius:10px;padding:8px 10px;font-size:14px;background:var(--s1)}
+  .who .y{color:var(--ok);font-weight:700}.who .n{color:var(--bad);font-weight:700}
+  @media (max-width:1000px){.play2{grid-template-columns:minmax(0,1fr)}.leftcol{position:static}.mcol{order:-1}}
+  @media (max-width:560px){.play2{padding:12px 12px 90px}.tile{width:20px;margin-right:1px}.xray td{padding:3px 4px}header.top{gap:8px 12px;padding:12px}header.top .btn{padding:7px 10px;font-size:14px}.who{grid-template-columns:1fr}.card{padding:14px}}
+  /* the class room: full screen, a real terminal */
+  html.playing header.top,html.playing .themeBtn,html.playing .vizNav,html.playing #page{display:none}
+  #game{display:none}
+  html.playing #game{display:flex;flex-direction:column;height:100vh}
+  .play{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(380px,44%)}
+  .play.answer{grid-template-columns:minmax(0,36%) minmax(0,1fr)}
+  .termbox{background:#0d1117;min-height:0;display:flex;flex-direction:column}
+  .termbox .tstat{color:#aeb8c4;font:13px var(--mono);padding:4px 10px;min-height:22px}
+  .termbox .tstat.bad{color:#ff7b72}
+  #term{flex:1;min-height:0;padding:4px 6px}
+  #gMission{overflow-y:auto;padding:14px 16px 60px;background:var(--bg)}
+  #lockDlg{position:fixed;inset:0;z-index:300;display:none;align-items:center;justify-content:center;background:rgba(5,12,24,.72)}
+  #lockDlg .lkbox{background:var(--panel);border:2px solid var(--bad);border-radius:18px;padding:24px 28px;max-width:440px;text-align:center;display:flex;flex-direction:column;gap:10px}
+  #lockDlg h3{margin:0;color:var(--bad);font:700 22px var(--sans)} .lkcount{font:800 40px var(--mono)} .lkerr{color:var(--bad);font-weight:700;min-height:1em}
+</style>
+<link rel="stylesheet" href="os-theme.css">
+</head>
+<body>
+<header class="top">
+  <a class="back" href="index.html">&larr; All visualizations</a>
+  <div><h1>Permission Playground</h1><div class="sub">Users, groups and rwx · nine small missions · no sudo needed</div></div>
+  <span class="grow"></span>
+  <a class="btn" href="permissions-lesson.html">Learn it first: Teaching mode ▶</a>
+  <a class="btn primary" href="../../quiz-rooms.html">Quiz rooms ▶</a>
+</header>
+<div id="page"><p class="wrap muted">Loading…</p></div>
+
+<div id="game">
+  <div class="bar">
+    <span class="title">Permission Playground</span>
+    <span class="pills" id="gPills" role="group" aria-label="Missions"></span>
+    <span class="grow"></span>
+    <span class="muted" id="gRoom"></span>
+    <button class="btn small" id="gReset" title="Put back the starting files (finished missions stay finished)">Reset the folder</button>
+    <button class="btn ghost small" id="gLeave" title="Leave full screen and the room (your work is kept)">✕ Leave</button>
+  </div>
+  <div class="play" id="gPlay">
+    <div class="termbox"><div class="tstat" id="gTstat" role="status">connecting…</div><div id="term"></div></div>
+    <div id="gMission"></div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status"></div>
+<div id="lockDlg" role="alertdialog" aria-modal="true" aria-labelledby="lkTitle"><div class="lkbox"><h3 id="lkTitle">The room is locked</h3><p id="lkWhy"></p><div class="lkcount" id="lkCount"></div><p class="muted">Wait for the countdown, then go back to full screen. The wait doubles each time today.</p><div class="lkerr" id="lkErr"></div><button class="btn primary" id="lkBack" disabled>⛶ Back to the room</button></div></div>
+
+<script src="../../app/js/env.js"></script>
+<script src="../../app/js/config.js"></script>
+<script src="../../app/quiz/quiz-time.js"></script>
+<script src="../../app/vendor/xterm/xterm.js"></script>
+<script src="../../app/vendor/xterm/addon-fit.js"></script>
+<script src="permission-sim.js?v=1"></script>
+<script src="permission-missions.js?v=1"></script>
+<script src="permission-playground.js?v=1"></script>
+<script src="viz-nav.js"></script>
+</body>
+</html>
