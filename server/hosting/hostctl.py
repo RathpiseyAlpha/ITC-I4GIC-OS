@@ -13,6 +13,7 @@ rootless Docker (permission on rootlesskit, newuidmap and newgidmap), and only t
     sudo hostctl status [USER] [--json]
     sudo hostctl uninstall             # only when no site is left
     hostctl agent                      # (systemd, root) run the website's requests
+    hostctl exam-stop | exam-start     # called by `examctl harden on` and `off`: every student's Docker stops, then returns
 
 Every command that changes the system prints what it does; add --dry-run to print without doing it.
 approve, pause, resume and remove refuse while an exam is open or the server is hardened for one.
@@ -28,6 +29,7 @@ import os
 import pwd
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -71,8 +73,12 @@ def plain(text):
     return re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", text or "").strip()
 
 
+QUIET = "(quiet)"  # shown=QUIET: a check in a loop, not a change
+
+
 def run(cmd, check=True, shown=None, timeout=60, **kw):
-    say(("[dry-run] " if DRY else "+ ") + (shown or " ".join(cmd)))
+    if shown is None or QUIET not in shown:
+        say(("[dry-run] " if DRY else "+ ") + (shown or " ".join(cmd)))
     if DRY:
         return subprocess.CompletedProcess(cmd, 0, "", "")
     try:
@@ -184,6 +190,8 @@ def not_during_exam():
     why = exam_reason()
     if why:
         raise Refused("not now: %s" % why)
+    if exam_stop_file().exists():
+        raise Refused("not now: student Docker is still stopped from an exam. Run `hostctl exam-start`")
 
 
 @contextlib.contextmanager
@@ -506,6 +514,142 @@ def act(action, params, by):
         ACTION_RUN[action](params, by)
 
 
+# ── Exams: every student's Docker off, and back on ────────────
+#
+# Not offered to the website: only `examctl harden on` and `off` call these. A plain chmod closes the gate for everybody,
+# also for a terminal that was opened before, and it survives a restart in the middle of an exam.
+
+def exam_stop_file():
+    return hosting.var_dir() / "exam-stop.json"
+
+
+def subuid_ranges(user, uid):
+    out = []
+    for line in Path("/etc/subuid").read_text().splitlines():
+        parts = line.strip().split(":")
+        if len(parts) == 3 and parts[0] in (user, str(uid)) and parts[1].isdigit() and parts[2].isdigit():
+            out.append(range(int(parts[1]), int(parts[1]) + int(parts[2])))
+    return out
+
+
+def container_processes(accounts):
+    """Every process of these accounts that lives in a user namespace of its own: rootless Docker and its containers, however
+    they were started. An ordinary shell, and the exam terminal, are never in this list."""
+    host = os.readlink("/proc/1/ns/user")
+    ranges = {pw.pw_name: subuid_ranges(pw.pw_name, pw.pw_uid) for pw in accounts}
+    found = []
+    for pid in (int(p) for p in os.listdir("/proc") if p.isdigit()):
+        try:
+            status = Path("/proc/%d/status" % pid).read_text()
+            uid = int(re.search(r"^Uid:\t(\d+)", status, re.M).group(1))
+            owner = next((pw.pw_name for pw in accounts if uid == pw.pw_uid or any(uid in r for r in ranges[pw.pw_name])), None)
+            if owner and os.readlink("/proc/%d/ns/user" % pid) != host:
+                found.append((pid, owner))
+        except (OSError, AttributeError):
+            continue  # it ended while we looked
+    return found
+
+
+def hosting_accounts():
+    """Everyone who has, or had, permission: an old terminal may still hold a Docker of a paused student."""
+    names = {r["user"] for r in hosting.site_records()}
+    with contextlib.suppress(KeyError):
+        names |= set(grp.getgrnam(GROUP_SITES).gr_mem)
+    out = []
+    for name in sorted(names):
+        with contextlib.suppress(KeyError):
+            out.append(pwd.getpwnam(name))
+    return out
+
+
+def installed():
+    """The exam switch needs the site records, not the settings: a broken config.json must not keep student Docker running."""
+    if not (hosting.var_dir() / "sites").is_dir():
+        raise Refused("hosting is not installed on this server (no %s)" % (hosting.var_dir() / "sites"))
+
+
+def set_gate(open_):
+    for path, mode, _normal in GATED:
+        run(["chmod", mode if open_ else mode[:-2] + "00", path])
+
+
+def cmd_exam_stop(a):
+    need_root()
+    installed()
+    with locked():
+        accounts = hosting_accounts()
+        ready = {r["user"] for r in hosting.site_records() if r.get("state") == "ready"}
+        old = hosting.read_json(exam_stop_file(), {}) or {}  # hardening turned on twice must not forget the first list
+        users = sorted(ready | set(old.get("users", [])))
+        if not DRY:  # written before anything is stopped, so a crash can still be undone
+            hosting.write_json_atomic(exam_stop_file(), {"users": users, "at": old.get("at") or int(time.time())})
+        set_gate(False)
+        units = ["user@%d.service" % pw.pw_uid for pw in accounts]
+        if units:
+            try:
+                run(["systemctl", "stop"] + units, check=False, timeout=40)
+            except Refused:
+                run(["systemctl", "kill", "-s", "KILL"] + units, check=False)
+        if DRY:
+            return
+        for _ in range(20):
+            left = container_processes(accounts)
+            if not left:
+                break
+            for pid, _owner in left:
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(pid, signal.SIGKILL)
+            time.sleep(0.25)
+        if left:
+            raise Refused("student containers are STILL RUNNING for: %s" % ", ".join(sorted({o for _p, o in left})))
+        still = [p for p, _m, _n in GATED if os.stat(p).st_mode & 0o077]
+        if still:
+            raise Refused("students can still start Docker: %s" % ", ".join(still))
+        say("student Docker is stopped (%d portfolio sites offline)" % len(users))
+
+
+def cmd_exam_start(a):
+    need_root()
+    installed()
+    why = exam_reason()
+    if why and why != "an exam is open":  # an open exam without hardening allows student Docker; anything else does not
+        raise Refused("not now: %s" % why)
+    with locked():
+        old = hosting.read_json(exam_stop_file(), {}) or {}
+        set_gate(True)
+        back = []
+        for user in old.get("users", []):
+            with contextlib.suppress(KeyError):
+                if in_group(user) and (record(user) or {}).get("state") == "ready":
+                    back.append(pwd.getpwnam(user))
+        if back:  # restart, not start: after a reboot during the exam the session runs, with Docker given up
+            run(["systemctl", "restart"] + ["user@%d.service" % pw.pw_uid for pw in back], check=False)
+        if DRY:
+            return
+        waiting = list(back)
+        for _ in range(40):
+            waiting = [pw for pw in waiting if as_user(pw, ["systemctl", "--user", "is-active", "docker.service"], check=False,
+                                                       shown=QUIET).stdout.strip() != "active"]
+            if not waiting:
+                break
+            time.sleep(1)
+        with contextlib.suppress(FileNotFoundError):
+            exam_stop_file().unlink()
+        if waiting:
+            raise Refused("these portfolio sites did not come back: %s. Try `hostctl resume USER`"
+                          % ", ".join(pw.pw_name for pw in waiting))
+        say("student Docker is back (%d portfolio sites)" % len(back))
+
+
+def cmd_exam_status(a):
+    ready = sum(1 for r in hosting.site_records() if r.get("state") == "ready")
+    if exam_stop_file().exists():
+        left = container_processes(hosting_accounts())
+        say("student Docker: stopped" + (", BUT %d container processes are running" % len(left) if left else ""))
+    else:
+        say("student Docker: allowed (%d portfolio sites)" % ready)
+
+
 # ── Status ────────────────────────────────────────────────────
 
 def cmd_status(a):
@@ -518,7 +662,7 @@ def cmd_status(a):
         say(json.dumps(rows, indent=1, sort_keys=True))
         return
     why = exam_reason()
-    say("exam: %s" % (why or "none"))
+    say("exam: %s%s" % (why or "none", "; student Docker is stopped" if exam_stop_file().exists() else ""))
     if not rows:
         say("no sites")
     mb = lambda n: "-" if n is None else "%d" % (n // 1048576)  # noqa: E731
@@ -744,6 +888,8 @@ def main(argv=None):
     s.add_argument("user", nargs="?")
     s.add_argument("--json", action="store_true")
     sub.add_parser("agent")
+    for name in ("exam-stop", "exam-start", "exam-status"):
+        sub.add_parser(name)
     a = ap.parse_args(argv)
     DRY = a.dry_run
     try:
@@ -754,7 +900,8 @@ def main(argv=None):
                 params["delete"] = a.delete_storage
             act(a.cmd, params, os.environ.get("SUDO_USER") or "root")
         else:
-            {"install": cmd_install, "uninstall": cmd_uninstall, "status": cmd_status, "agent": cmd_agent}[a.cmd](a)
+            {"install": cmd_install, "uninstall": cmd_uninstall, "status": cmd_status, "agent": cmd_agent,
+             "exam-stop": cmd_exam_stop, "exam-start": cmd_exam_start, "exam-status": cmd_exam_status}[a.cmd](a)
     except (Refused, ValueError) as e:
         sys.exit("hostctl: %s" % e)
 

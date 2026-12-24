@@ -58,6 +58,7 @@ EXAM_KEYS = Path("/etc/ssh/exam_keys")
 IPT_COMMENT = "itc-exam"
 WALL_TOOLS = ("/usr/bin/wall", "/usr/bin/write.ul", "/usr/bin/write")
 SNAPSHOT_LIMIT_KB = 51200
+HOSTCTL = Path("/opt/itc-os-hosting/hostctl.py")  # portfolio hosting (server/hosting/), when it is installed
 
 DRY = False
 DEV = False  # agent --dev: the local preview, not root; system changes are refused
@@ -897,8 +898,12 @@ Match Group {g} Address *,!127.0.0.1,!::1
         if not DRY:
             common.write_json_atomic(HARDEN_STATE(), saved, mode=0o640)
             shutil.chown(HARDEN_STATE(), "root", GROUP_EXAM)
+        # 7. Approved students' own Docker stops. Last, when harden.json already says "on": hostctl then approves nobody.
+        problem = student_docker("exam-stop")
         say("hardening on. It does not survive a reboot except the sshd file; run `examctl harden off` after the exam.")
         harden_status(a)
+        if problem:
+            sys.exit("Hardening is on, BUT student Docker could not be stopped: %s" % problem)
     else:
         if SSHD_WINDOW_CONF.exists():
             run(["rm", "-f", str(SSHD_WINDOW_CONF)])
@@ -920,7 +925,20 @@ Match Group {g} Address *,!127.0.0.1,!::1
         if not DRY:
             common.write_json_atomic(HARDEN_STATE(), {"on": False, "off_at": common.iso(time.time())}, mode=0o640)
             shutil.chown(HARDEN_STATE(), "root", GROUP_EXAM)
+        problem = student_docker("exam-start")
         say("hardening off. Home folders stay o-rwx (that is the normal setting for this course).")
+        if problem:
+            sys.exit("Hardening is off, but not every portfolio site is back: %s" % problem)
+
+
+def student_docker(command):
+    """Portfolio hosting: stop every approved student's Docker, or bring it back. The error text, or None."""
+    if not HOSTCTL.exists():
+        return None
+    r = run([sys.executable, "-I", str(HOSTCTL), command], check=False, capture=True)
+    for line in (r.stdout or "").splitlines():
+        say("  " + line)
+    return None if r.returncode == 0 else ((r.stderr or r.stdout or "").strip() or "hostctl failed")
 
 
 def rule_present(tool):
@@ -960,6 +978,9 @@ def harden_status(a):
             uid = pwd.getpwnam(u).pw_uid
             lim = probe(["systemctl", "show", "user-%d.slice" % uid, "-p", "MemoryMax", "-p", "TasksMax"]).stdout
             say("limits for %s: %s" % (u, " ".join((lim or "").split())))
+    if HOSTCTL.exists():
+        r = probe([sys.executable, "-I", str(HOSTCTL), "exam-status"])
+        say((r.stdout or r.stderr or "student Docker: unknown").strip())
 
 
 

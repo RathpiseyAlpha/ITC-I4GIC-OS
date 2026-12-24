@@ -4,8 +4,7 @@ Approved students host their own site on the course server with rootless Docker 
 Cloudflare account. This folder is the server side: the root helper `hostctl` and the shared module `hosting.py`.
 The website pages (registration, approval, monitoring) are not built yet.
 
-Status: tried on the server on 2026-12-24 with the test account `hosttest`. **Do not approve real students yet**: the exam
-room must first be able to switch their Docker off and on (see "Before real students").
+Status: tried on the server on 2026-12-24 with the test account `hosttest`.
 
 ## What approval does
 
@@ -50,14 +49,26 @@ The tunnel was not part of this; the server's own `cloudflared` holds about 43 M
 - A student can point their Docker at another folder, so the disk cap stops accidents, not intent.
 - `pause` keeps an already open terminal's permission until it closes. `remove` closes the terminals.
 
+## Exams
+
+`examctl harden on` (or the board's button) runs `hostctl exam-stop` as its last step:
+
+1. it writes down which sites are running (`/srv/hosting/exam-stop.json`);
+2. it closes the permission for everybody, also for terminals that were opened before (a plain chmod, so it survives a restart);
+3. it stops the approved accounts' background sessions, then any container process that is left, however it was started;
+4. it checks that nothing is left. If something is, hardening stays on and the command ends with an error that says so.
+
+A student's ordinary programs and the exam terminal are not touched. `examctl harden off` runs `hostctl exam-start`, which
+brings back exactly the sites from step 1. While the server is hardened, hostctl approves, resumes, pauses and removes nobody.
+`examctl harden status` shows the state. If a site does not come back: `sudo hostctl resume USER`.
+
 ## Before real students
 
-1. `examctl harden on` must stop every approved student's Docker, and `harden off` must bring it back. hostctl itself already
-   refuses to change anything while an exam is open or the server is hardened.
+1. Put the exam switch on the server (hostctl and examctl together) and run hardening on and off once.
 2. Try one site with a real tunnel token.
 
 ## Tests
 
 `python3 server/hosting/test_hosting.py` needs no root and changes nothing. The rest was tried in a throwaway Ubuntu 26.04
 container with systemd (privileged, docker-ce, uidmap): approve, build, disk and memory limits, pause, resume, restart, remove,
-uninstall.
+uninstall, and hardening on and off with the real `examctl.py`.

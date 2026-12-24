@@ -183,5 +183,81 @@ class Gate(Base):
             self.assertLess(ran.index(["chown", "root:root", path]), ran.index(["chmod", "4755", path]))
 
 
+class ExamSwitch(Base):
+    def setUp(self):
+        super().setUp()
+        self.pw = {n: types.SimpleNamespace(pw_name=n, pw_uid=u, pw_gid=u, pw_dir="/x") for n, u in (("gic-one", 1500), ("gic-two", 1501))}
+        self.ran = []
+        for name, value in (("need_root", lambda: None), ("run", self.fake_run), ("container_processes", lambda a: []),
+                            ("hosting_accounts", lambda: list(self.pw.values())), ("in_group", lambda u: True),
+                            ("exam_reason", lambda: self.reason), ("as_user", lambda *a, **k: types.SimpleNamespace(stdout="active"))):
+            p = mock.patch.object(hostctl, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        for target, value in ((hostctl.pwd, lambda u: self.pw[u]), ):
+            p = mock.patch.object(target, "getpwnam", value)
+            p.start()
+            self.addCleanup(p.stop)
+        p = mock.patch.object(hostctl.os, "stat", return_value=types.SimpleNamespace(st_mode=0o100700))
+        self.closed_gate = p
+        self.reason = None
+        for user, state in (("gic-one", "ready"), ("gic-two", "paused")):
+            hosting.write_json_atomic(self.base / "var/sites" / (user + ".json"), {"user": user, "state": state})
+
+    def fake_run(self, cmd, **kw):
+        self.ran.append(" ".join(cmd))
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    def stop(self):
+        with self.closed_gate:
+            hostctl.cmd_exam_stop(None)
+
+    def test_stop_closes_the_gate_first_and_only_running_sites_return(self):
+        self.stop()
+        self.assertEqual(self.ran, ["chmod 700 /usr/bin/rootlesskit", "chmod 4700 /usr/bin/newuidmap",
+                                    "chmod 4700 /usr/bin/newgidmap", "systemctl stop user@1500.service user@1501.service"])
+        self.ran.clear()
+        hostctl.cmd_exam_start(None)
+        self.assertEqual(self.ran, ["chmod 750 /usr/bin/rootlesskit", "chmod 4750 /usr/bin/newuidmap",
+                                    "chmod 4750 /usr/bin/newgidmap", "systemctl restart user@1500.service"])
+        self.assertFalse(hostctl.exam_stop_file().exists())
+
+    def test_hardening_twice_keeps_the_list(self):
+        self.stop()
+        hostctl.exam_stop_file().write_text(json.dumps({"users": ["gic-one", "gic-two"], "at": 5}))
+        self.stop()
+        self.assertEqual(json.loads(hostctl.exam_stop_file().read_text()), {"users": ["gic-one", "gic-two"], "at": 5})
+
+    def test_start_refuses_while_hardened_or_unsure(self):
+        self.stop()
+        self.ran.clear()
+        for self.reason in ("the server is hardened for an exam", "the exam state cannot be read (x)"):
+            with self.assertRaises(hostctl.Refused):
+                hostctl.cmd_exam_start(None)
+        self.assertEqual(self.ran, [])
+
+    def test_a_container_that_will_not_die_is_reported(self):
+        with mock.patch.object(hostctl, "container_processes", lambda a: [(999999999, "gic-one")]), \
+                mock.patch.object(hostctl.os, "kill"), mock.patch.object(hostctl.time, "sleep"):
+            with self.assertRaisesRegex(hostctl.Refused, "STILL RUNNING for: gic-one"):
+                self.stop()
+
+    def test_nothing_changes_between_the_exam_and_the_restart(self):
+        self.stop()
+        self.ran.clear()
+        with self.assertRaisesRegex(hostctl.Refused, "exam-start"):
+            hostctl.not_during_exam()
+
+    def test_a_broken_config_does_not_stop_the_switch(self):
+        (self.base / "etc/config.json").write_text("{broken")
+        self.stop()
+        self.assertIn("systemctl stop user@1500.service user@1501.service", self.ran)
+
+    def test_the_website_cannot_ask_for_it(self):
+        for action in ("exam-stop", "exam-start"):
+            with self.assertRaises(ValueError):
+                hosting.clean_request(action, {"user": "gic-one"})
+
+
 if __name__ == "__main__":
     unittest.main()

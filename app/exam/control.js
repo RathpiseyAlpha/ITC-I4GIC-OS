@@ -334,10 +334,10 @@
         if (t.id === 'sec-on') {
             var kick = $('sec-kick').checked;
             confirmBox('Turn hardening on?', 'Students lose SSH from outside' + (kick ? ' (open SSH sessions end now)' : '') +
-                ' and network access from their shells. The exam page keeps working.', 'Turn on', false)
+                ' and network access from their shells, and portfolio sites on this server go offline. The exam page keeps working.', 'Turn on', false)
                 .then(function (ok) { if (ok) run('harden_on', { kick: kick }, 'Hardening on'); });
         } else if (t.id === 'sec-off') {
-            confirmBox('Turn hardening off?', 'Students get SSH and network access back.', 'Turn off', false)
+            confirmBox('Turn hardening off?', 'Students get SSH and network access back, and portfolio sites come back online.', 'Turn off', false)
                 .then(function (ok) { if (ok) run('harden_off', {}, 'Hardening off'); });
         } else if (t.id === 'acc-prepare') {
             confirmBox('Prepare accounts from the roster?', 'The class group becomes exactly the ' + ctl.students + ' roster accounts, and each gets the gateway key.', 'Prepare', false)
