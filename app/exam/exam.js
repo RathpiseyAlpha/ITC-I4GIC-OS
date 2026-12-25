@@ -6,7 +6,8 @@
 
     var API = ((typeof CONFIG !== 'undefined' && CONFIG.server && CONFIG.server.url) || '').replace(/\/+$/, '');
     var q = new URLSearchParams(location.search);
-    if (q.get('api')) API = q.get('api').replace(/\/+$/, '');   // testing against a local API
+    var LINK = window.LinkOverride || { api: '', gw: '' };   // ?api= and ?gw= count only between local addresses
+    if (LINK.api) API = LINK.api;
     var TOKEN_KEY = 'examToken';
     var PAGE = 'exam.html';
     var AS = q.get('as') || '';   // the instructor's "view as student": the paper with this student's values, no terminal
@@ -163,7 +164,7 @@
         if (AS && s.me.admin) { preview(); return; }
         if (s.exam.rain && !rained) { rained = true; rain(); }
         var who = s.me.id ? (s.me.id + ' ' + s.me.name) : s.me.user;
-        var admin = s.me.admin ? '<p><a class="btn btn-tool" href="exam-board.html' + (q.get('api') ? '?api=' + encodeURIComponent(API) : '') + '">Open the instructor board ▶</a></p>' : '';
+        var admin = s.me.admin ? '<p><a class="btn btn-tool" href="exam-board.html' + (LINK.api ? '?api=' + encodeURIComponent(API) : '') + '">Open the instructor board ▶</a></p>' : '';
         if (!s.me.participant && !s.me.admin) {
             screen('bash — exam room', '<p class="title">' + titleHtml(s.exam) + '</p><p class="err">error: this account (' + esc(s.me.user) +
                 ') is not on the exam roster. Ask the invigilator.</p>' + logoutLink());
@@ -676,7 +677,7 @@
         updateNet();
         api('/api/exam/ticket', { method: 'POST' }).then(function (t) {
             var url = t.url || state.gateway_url;
-            if (q.get('gw')) url = q.get('gw');
+            if (LINK.gw) url = LINK.gw;
             var mine = ws = new WebSocket(url);
             ws.binaryType = 'arraybuffer';
             setTimeout(function () { if (ws === mine && !wsOpen) lost(); }, 15000);

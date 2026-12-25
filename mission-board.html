@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mission board · OS@itc</title>
+<!-- For the projector: one row per student of the room's current session and the missions each has done. The server sends
+     no hint and no wrong check (GET /api/admin/practice/playground/board): those stay on quiz-board.html.
+     The whole class fits the window: fit() picks the columns and the letter size, and a class that would be too small to
+     read turns pages. Everything in the tables is measured in em, so one font size scales it all. -->
+<style>
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;height:100dvh;overflow:hidden;display:flex;flex-direction:column;background:#0b1730;color:#f1f4fa;font:18px/1.35 'DM Sans','Segoe UI',system-ui,sans-serif}
+  header{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;padding:12px 26px;background:#10234a;border-bottom:2px solid #27457a}
+  h1{margin:0;font:600 clamp(24px,1.7vw,46px)/1.1 Georgia,serif}
+  .sub{color:#b6c4de;font-size:16px}
+  .sub:empty,.err:empty{display:none}
+  .grow{flex:1}
+  .clock{font:800 clamp(24px,1.7vw,46px) ui-monospace,Consolas,monospace;color:#7db4ff;white-space:nowrap}
+  .btn{border:1px solid #2f5590;background:#1b3762;color:#f1f4fa;border-radius:10px;padding:8px 14px;font:600 15px 'DM Sans','Segoe UI',system-ui,sans-serif;cursor:pointer;text-decoration:none;white-space:nowrap}
+  .btn:focus-visible{outline:3px solid #7db4ff;outline-offset:2px}
+  .hidden{display:none}
+  .legend{display:flex;flex-wrap:wrap;gap:4px 20px;margin:0;padding:10px 26px 0;list-style:none;color:#d6dff0;font-size:clamp(15px,1.1vw,30px)}
+  .legend b{color:#7db4ff;font-family:ui-monospace,Consolas,monospace}
+  .err{margin:0;padding:8px 26px 0;color:#ffb4ab;font-weight:700;font-size:16px}
+  main{flex:1;min-height:0;margin:10px 26px 16px;overflow:hidden}
+  .cols{display:flex;gap:26px;align-items:flex-start;justify-content:center}
+  table{flex:1 1 0;width:100%;min-width:0;max-width:62em;border-collapse:separate;border-spacing:0 .2em;table-layout:fixed;line-height:1}
+  th,td{padding:0;height:1.8em;text-align:center}
+  thead th{color:#b6c4de;font-weight:700;font-family:ui-monospace,Consolas,monospace}
+  .n{width:auto;text-align:left}
+  .m{width:1.75em}
+  .c{width:3em;font:700 .9em ui-monospace,Consolas,monospace;color:#b6c4de}
+  tbody th,tbody td{background:#142d54}
+  tbody .n{padding:0 .4em 0 .6em;border-radius:.4em 0 0 .4em;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  tbody .c{border-radius:0 .4em .4em 0}
+  tr.all th,tr.all td{background:#14503b}
+  tr.all .c{color:#f1f4fa}
+  .box{display:inline-flex;align-items:center;justify-content:center;width:1.4em;height:1.4em;border-radius:.35em;border:max(1px,.08em) solid #3a5c94;background:#0b1730;vertical-align:middle}
+  .box.on{background:#1d7a4f;border-color:#4cc38a}
+  .box svg{width:.95em;height:.95em}
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .empty{display:grid;place-content:center;height:100%;text-align:center;font-size:26px;color:#b6c4de}
+  .empty b{color:#f1f4fa}
+  @keyframes pop{50%{transform:scale(1.35)}}
+  .box.new{animation:pop .7s ease 2}
+  @media (max-width:760px),(max-height:520px){
+    header{padding:8px 12px} h1{font-size:20px} .clock{font-size:18px} .btn{padding:5px 10px;font-size:13px}
+    .legend,.sub{display:none} main{margin:8px 12px} .err{padding:6px 12px 0;font-size:14px} .empty{font-size:18px}
+  }
+  @media (prefers-reduced-motion:reduce){.box.new{animation:none}}
+</style>
+</head>
+<body>
+<header>
+  <div><h1 id="title">Mission board</h1><div class="sub" id="sub"></div></div>
+  <span class="grow"></span>
+  <span class="clock" id="room"></span>
+  <button class="btn hidden" type="button" id="page" title="The pages turn by themselves. Press to turn now."></button>
+  <a class="btn" href="quiz-board.html" id="back">quiz board</a>
+</header>
+<ol class="legend" id="legend" aria-label="The missions"></ol>
+<p class="err" id="err" role="status"></p>
+<main id="list"><div class="empty">loading…</div></main>
+
+<script src="app/js/env.js"></script>
+<script src="app/js/config.js?v=24"></script>
+<script src="app/js/link-override.js?v=1"></script>
+<script src="app/quiz/quiz-time.js?v=1"></script>
+<script>
+(function () {
+  'use strict';
+  var ROOM = new URLSearchParams(location.search).get('room') || 'permissions', T = window.QuizTime;
+  var LINK = window.LinkOverride || { api: '', gw: '' };   // ?api= and ?gw= count only between local addresses
+  var API = ((typeof CONFIG !== 'undefined' && CONFIG.server && CONFIG.server.url) || '').replace(/\/+$/, '');
+  if (LINK.api) API = LINK.api;
+  var LOAD_MS = 5000, TURN_MS = 12000, POP_MS = 3000;
+  var ROW = 2, GAP = 26, NAME_MAX = 14, BIG = 34;   // a row's height in em, px between columns, the widest name in em, the largest letters in px
+  var token = sessionStorage.getItem('authToken') || '', data = null, drawn = '', seen = null, page = 0, pages = 1, turned = Date.now(), okAt = 0;
+  var CHECK = '<svg viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 8.5l3.5 3.5 7.5-8"/></svg>';
+
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function put(el, html) { if (el._html !== html) { el._html = html; el.innerHTML = html; } }
+  function signIn() { location.replace('index.html?next=' + encodeURIComponent('mission-board.html' + location.search)); }
+  if (LINK.api) $('back').href = 'quiz-board.html?api=' + encodeURIComponent(API);
+  if (!token) { signIn(); return; }
+
+  function load() {
+    fetch(API + '/api/admin/practice/playground/board?topic=' + encodeURIComponent(ROOM), { headers: { Authorization: 'Bearer ' + token }, mode: 'cors' })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (d) {
+          if (r.ok) return d;
+          throw new Error(r.status === 403 ? 'This board is for the instructor: sign in with the instructor account.' : d.error || (r.status === 404 ? 'The course server does not have this board yet.' : 'The server answered HTTP ' + r.status + '.'));
+        });
+      })
+      .then(function (d) { data = d; okAt = d.now; T.sync(d.now); $('err').textContent = ''; mark(); tick(); })
+      .catch(function (e) {   // the last good board stays: a short break of the network must not empty the projector
+        var why = e instanceof TypeError ? 'No connection to the course server.' : e.message;
+        $('err').textContent = data ? why + ' This is the board of ' + T.clock(okAt, T.now()) + '.' : why;
+        if (!data) put($('list'), ''); else draw();
+      });
+  }
+
+  // seen: when each mission was first shown as done; one done since the page was opened pops for a moment
+  function mark() {
+    var first = !seen; seen = seen || {};
+    data.students.forEach(function (s) { s.done.forEach(function (m) { var k = m + '/' + s.name; if (!seen[k]) seen[k] = first ? 1 : Date.now(); }); });
+  }
+
+  // the longest name in em, measured in the page's own font
+  var pen = document.createElement('canvas').getContext('2d');
+  function nameEm() {
+    pen.font = '700 100px "DM Sans","Segoe UI",system-ui,sans-serif';
+    return data.students.reduce(function (w, s) { return Math.max(w, pen.measureText(s.name).width / 100); }, 5);
+  }
+  // the largest letters with which n students fit w x h, and in how many columns
+  function best(n, w, h, em) {
+    var top = { px: 0, cols: 1 };
+    for (var c = 1; c <= 6 && c <= n; c++) {
+      var px = Math.min(BIG, h / ((Math.ceil(n / c) + 1) * ROW + .2), (w - GAP * (c - 1)) / c / em);
+      if (px > top.px) top = { px: px, cols: c };
+    }
+    return top;
+  }
+  // the pages, columns and letter size for names up to so many em. Pages only when one page would be hard to read from the
+  // back of the room: letters under 1.5% of the window's height
+  function plan(name) {
+    var box = $('list'), w = box.clientWidth, h = box.clientHeight, n = data.students.length, em = name + 1.2 + data.missions.length * 1.75 + 2.7;
+    var least = Math.min(Math.max(11.5, innerHeight * .015), w / em), p = 1, b = best(n, w, h, em);
+    while (b.px < least - .01 && p < n) { p++; b = best(Math.ceil(n / p), w, h, em); }
+    return { pages: p, per: Math.ceil(n / p), cols: b.cols, px: Math.floor(b.px * 10) / 10 };
+  }
+  // one very long name is cut (…) only when showing it in full would make everybody else's letters much smaller
+  function fit() {
+    var longest = nameEm(), full = plan(longest);
+    if (longest <= NAME_MAX) return full;
+    var cut = plan(NAME_MAX);
+    return full.pages <= cut.pages && full.px >= .85 * cut.px ? full : cut;
+  }
+
+  function tableHtml(rows) {
+    return '<table><colgroup><col class="n">' + data.missions.map(function () { return '<col class="m">'; }).join('') + '<col class="c"></colgroup><thead><tr><th class="n"><span class="sr">Student</span></th>' +
+      data.missions.map(function (m) { return '<th scope="col" title="' + esc(m.title) + '">' + esc(m.n) + '</th>'; }).join('') + '<th class="c"><span class="sr">Done</span></th></tr></thead><tbody>' +
+      rows.map(function (s) {
+        return '<tr' + (s.done.length === data.missions.length ? ' class="all"' : '') + '><th class="n" scope="row" title="' + esc(s.name) + '">' + esc(s.name) + '</th>' + data.missions.map(function (m) {
+          var on = s.done.indexOf(m.id) >= 0, fresh = on && Date.now() - seen[m.id + '/' + s.name] < POP_MS;
+          return '<td><span class="box' + (on ? ' on' : '') + (fresh ? ' new' : '') + '">' + (on ? CHECK + '<span class="sr">done</span>' : '') + '</span></td>';
+        }).join('') + '<td class="c">' + s.done.length + '/' + data.missions.length + '</td></tr>';
+      }).join('') + '</tbody></table>';
+  }
+  function draw() {
+    if (!data) return;
+    document.title = data.topic.title + ' · mission board';
+    $('title').textContent = data.topic.title;
+    $('sub').textContent = data.session || '';
+    put($('legend'), data.missions.map(function (m) { return '<li><b>' + esc(m.n) + '</b> ' + esc(m.title) + '</li>'; }).join(''));
+    if (!data.students.length) {
+      drawn = ''; pages = 1; $('page').classList.add('hidden');
+      put($('list'), '<div class="empty"><p>Nobody has entered this room yet.<br>Students: open <b>Quiz rooms</b> and enter <b>' + esc(data.topic.title) + '</b>.</p></div>');
+      return;
+    }
+    var turner = $('page');
+    turner.classList.add('hidden');
+    var f = fit();
+    if (f.pages > 1) {              // the button may take a line of the header: measured again with it
+      turner.textContent = 'page ' + f.pages + ' of ' + f.pages + ' ›';
+      turner.classList.remove('hidden');
+      f = fit();
+    }
+    pages = f.pages; page = page % pages;
+    turner.textContent = 'page ' + (page + 1) + ' of ' + pages + ' ›';
+    var key = JSON.stringify([f, page, data.students, data.missions]);
+    if (key === drawn) return;      // nothing changed: the boxes that pop are left alone
+    drawn = key;
+    var rows = data.students.slice(page * f.per, (page + 1) * f.per), tall = Math.ceil(f.per / f.cols), html = '';
+    for (var c = 0; c < f.cols; c++) html += tableHtml(rows.slice(c * tall, (c + 1) * tall));
+    put($('list'), '<div class="cols" style="font-size:' + f.px + 'px">' + html + '</div>');
+    var box = $('list'), cols = box.firstChild;     // the browser rounds each row to whole pixels: a few of them can be too many
+    for (var px = f.px, i = 0; cols.offsetHeight > box.clientHeight && i < 20; i++) cols.style.fontSize = (px *= .985) + 'px';
+  }
+  function turn() { page = (page + 1) % pages; turned = Date.now(); draw(); }
+  function tick() {
+    if (!data) return;
+    var s = data.schedule, st = T.state(s), left = T.left(T.nextChange(s) - T.now());
+    $('room').textContent = { open: 'closes in ' + left, late: 'half XP · ' + left, scheduled: 'opens in ' + left }[st] || 'closed';
+    if (pages > 1 && Date.now() - turned >= TURN_MS) turn(); else draw();     // after the clock: its text may take a line of the header
+  }
+
+  $('page').onclick = turn;
+  new ResizeObserver(draw).observe($('list'));   // the window, a longer clock or the error line changed the room that is left
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(draw);
+  setInterval(tick, 1000);
+  load(); setInterval(load, LOAD_MS);
+})();
+</script>
+</body>
+</html>

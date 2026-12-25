@@ -8,8 +8,8 @@
 (function () {
     'use strict';
     var API = ((typeof CONFIG !== 'undefined' && CONFIG.server && CONFIG.server.url) || '').replace(/\/+$/, '');
-    var q = new URLSearchParams(location.search);
-    if (q.get('api')) API = q.get('api').replace(/\/+$/, '');
+    var LINK = window.LinkOverride || { api: '', gw: '' };   // ?api= and ?gw= count only between local addresses
+    if (LINK.api) API = LINK.api;
     var PAGE = 'quiz-board.html';
     var T = window.QuizTime;
     var token = sessionStorage.getItem('authToken') || '';
@@ -23,7 +23,7 @@
             return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
         });
     }
-    function qs() { return q.get('api') ? '?api=' + encodeURIComponent(API) : ''; }
+    function qs() { return LINK.api ? '?api=' + encodeURIComponent(API) : ''; }
     function api(path, body) {
         var h = { 'Content-Type': 'application/json' };
         if (token) h.Authorization = 'Bearer ' + token;
@@ -291,7 +291,8 @@
                 '<div class="room-head"><h3>' + esc(x.title) + ' <span class="muted">· ' + esc(x.lecture) + '</span></h3>' +
                 // data-view, not a noopener link: the new tab must get this tab's sign-in (sessionStorage), or it asks for a login again
                 '<button class="btn btn-tool" type="button" data-view="' + esc(x.page + '?room=' + x.id + qs().replace('?', '&')) + '">open the room page ↗</button>' +
-                (x.kind === 'escape' ? ' <button class="btn btn-fill" type="button" data-view="' + esc('escape-board.html?room=' + x.id + qs().replace('?', '&')) + '">Escape board ↗</button>' : '') + '</div>' +
+                (x.kind === 'escape' ? ' <button class="btn btn-fill" type="button" data-view="' + esc('escape-board.html?room=' + x.id + qs().replace('?', '&')) + '">Escape board ↗</button>' : '') +
+                (x.kind === 'playground' ? ' <button class="btn btn-fill" type="button" data-view="' + esc('mission-board.html?room=' + x.id + qs().replace('?', '&')) + '" title="For the projector: every student and the missions they have done">Mission board ↗</button>' : '') + '</div>' +
                 '<div class="qr-top" data-head>' + headHtml(x) + '</div><div class="ctl" data-controls data-topic="' + esc(x.id) + '">' + controlsHtml(x) + '</div>' +
                 '<details data-sec="n"' + (shown[x.id + 'n'] === false ? '' : ' open') + '><summary>Sessions</summary><div data-sessions style="margin-top:10px">' + sessionsHtml(x) + '</div></details>' +
                 '<details data-sec="l"' + (shown[x.id + 'l'] === false ? '' : ' open') + '><summary>Live</summary><div data-live style="margin-top:10px">' + liveHtml(x) + '</div></details>' +

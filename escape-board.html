@@ -55,15 +55,17 @@
 </main>
 <script src="app/js/env.js"></script>
 <script src="app/js/config.js?v=24"></script>
+<script src="app/js/link-override.js?v=1"></script>
 <script src="app/quiz/quiz-time.js?v=1"></script>
 <script>
 (function () {
   'use strict';
   var q = new URLSearchParams(location.search), ROOM = q.get('room') || 'seatbot';
+  var LINK = window.LinkOverride || { api: '', gw: '' };   // ?api= and ?gw= count only between local addresses
   var API = ((typeof CONFIG !== 'undefined' && CONFIG.server && CONFIG.server.url) || '').replace(/\/+$/, '');
-  if (q.get('api')) API = q.get('api').replace(/\/+$/, '');
+  if (LINK.api) API = LINK.api;
   var token = sessionStorage.getItem('authToken') || '', names = false, seen = {}, T = window.QuizTime, data = null, drawn = false;
-  if (q.get('api')) document.getElementById('back').href = 'quiz-board.html?api=' + encodeURIComponent(API);
+  if (LINK.api) document.getElementById('back').href = 'quiz-board.html?api=' + encodeURIComponent(API);
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
   function mmss(s) { s = Math.max(0, Math.round(s)); var m = Math.floor(s / 60), x = s % 60; return m + ':' + ('0' + x).slice(-2); }
   if (!token) { location.replace('index.html?next=' + encodeURIComponent('escape-board.html' + location.search)); return; }

@@ -6,7 +6,8 @@
     'use strict';
     var API = ((typeof CONFIG !== 'undefined' && CONFIG.server && CONFIG.server.url) || '').replace(/\/+$/, '');
     var q = new URLSearchParams(location.search);
-    if (q.get('api')) API = q.get('api').replace(/\/+$/, '');
+    var LINK = window.LinkOverride || { api: '', gw: '' };   // ?api= and ?gw= count only between local addresses
+    if (LINK.api) API = LINK.api;
     var T = window.QuizTime;
     var ROOM = q.get('room') || '';
     var token = sessionStorage.getItem('authToken') || '';
@@ -24,7 +25,7 @@
             return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
         });
     }
-    function apiq(first) { return q.get('api') ? (first ? '?' : '&') + 'api=' + encodeURIComponent(API) : ''; }
+    function apiq(first) { return LINK.api ? (first ? '?' : '&') + 'api=' + encodeURIComponent(API) : ''; }
     function api(path, body) {
         var h = { 'Content-Type': 'application/json' };
         if (token) h.Authorization = 'Bearer ' + token;

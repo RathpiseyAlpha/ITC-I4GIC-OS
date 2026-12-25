@@ -10,10 +10,11 @@
   // the missions' texts: `code` and **bold**; they may hold HTML of their own (they are written in permission-missions.js)
   const fmt = s => s.replace(/`([^`]+)`/g, (m, c) => '<code>' + c.replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
   const QS = new URLSearchParams(location.search), ROOM = QS.get('room') || '';
+  const LINK = window.LinkOverride || { api: '', gw: '' };   // ?api= and ?gw= count only between local addresses
   let API = ((typeof CONFIG !== 'undefined' && CONFIG.server && CONFIG.server.url) || '').replace(/\/+$/, '');
-  if (QS.get('api')) API = QS.get('api').replace(/\/+$/, '');
-  const GW = QS.get('gw') || '', token = sessionStorage.getItem('authToken') || '';
-  const SELF = 'lectures/visualizations/permission-playground.html?room=' + encodeURIComponent(ROOM) + (QS.get('api') ? '&api=' + encodeURIComponent(QS.get('api')) : '');
+  if (LINK.api) API = LINK.api;
+  const GW = LINK.gw, token = sessionStorage.getItem('authToken') || '';
+  const SELF = 'lectures/visualizations/permission-playground.html?room=' + encodeURIComponent(ROOM) + (LINK.api ? '&api=' + encodeURIComponent(LINK.api) : '');
   function toPortal() { location.replace('../../index.html?next=' + encodeURIComponent(SELF)); }
   function api(path, body) {
     const h = { 'Content-Type': 'application/json' }; if (token) h.Authorization = 'Bearer ' + token;

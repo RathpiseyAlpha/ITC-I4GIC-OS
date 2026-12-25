@@ -4,9 +4,7 @@ const TestRoom = (() => {
     const $ = id => document.getElementById(id);
     const T = window.QuizTime, params = new URLSearchParams(location.search);
     const manage = params.get('manage'), id = manage || params.get('id');
-    // Match the portal's local development override without sending a login to an arbitrary host.
-    const local = ['127.0.0.1','localhost'].includes(location.hostname) &&
-        /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(params.get('api')) ? params.get('api') : '';
+    const local = (window.LinkOverride || {}).api || '';   // ?api= counts only between local addresses
     const suffix = local ? 'api=' + encodeURIComponent(local) : '';
     const api = local || (typeof CONFIG !== 'undefined' && CONFIG.server?.url || '').replace(/\/$/, '');
     const token = sessionStorage.getItem('authToken');

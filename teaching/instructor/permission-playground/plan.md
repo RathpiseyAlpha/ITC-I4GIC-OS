@@ -29,6 +29,7 @@ Teach the idea first with the **[Teaching-mode lesson](../../../lectures/visuali
 ## Before class
 
 - On the **quiz board** (`quiz-board.html`), find *Permission Playground*. Set its time in **Settings**, or press *Open now* for 45 minutes. Times are Phnom Penh time.
+- For the projector, press *Mission board ↗* in the same section: every student's name and the missions they have done, without hints or wrong checks. Start a new session for each group, so that the board shows only that group. Missions a student finished in an earlier session stay ticked. Finish the debrief before you schedule the next session: the board changes to it at once. Keep the quiz board itself on your own screen.
 - The practice room must be open (no exam running), and the practice `max_sessions` must be at least the number of students: every student has a terminal.
 - Try it once with a test account: enter the room, do mission 3, press *Reset the folder*.
 - Open the lesson on the projector and press `F` for full screen. *Your turn* steps stop and show a clock.
@@ -40,7 +41,7 @@ The lesson has 75 short steps. All of it takes about 35 minutes with the questio
 | Minutes | Students | You |
 |---|---|---|
 | 0–20 | Lesson parts 1 to 5, on paper at every *Your turn* | Key `1` to `5` opens a part. Take a vote before part 5's `quiz.txt`: may the owner read it? |
-| 20–40 | Missions 1 to 5 | Quiz board, *Live* and *Missions*. Visit a student who has two hints on one mission |
+| 20–40 | Missions 1 to 5 | Mission board on the projector. On your own screen the quiz board, *Live* and *Missions*: visit a student who has two hints on one mission |
 | 40–55 | Lesson parts 6 to 9 | Vote before part 7: may Sokha delete the file? |
 | 55–80 | Missions 6 to 9; fast students play again with new values (no XP) | Look at the *Class* row of the Missions table: the column with the smallest number is your debrief |
 | 80–90 | Debrief | The questions below |

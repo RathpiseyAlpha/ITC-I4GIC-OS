@@ -4,8 +4,8 @@
 (function () {
     'use strict';
     var API = ((typeof CONFIG !== 'undefined' && CONFIG.server && CONFIG.server.url) || '').replace(/\/+$/, '');
-    var q = new URLSearchParams(location.search);
-    if (q.get('api')) API = q.get('api').replace(/\/+$/, '');
+    var LINK = window.LinkOverride || { api: '', gw: '' };   // ?api= and ?gw= count only between local addresses
+    if (LINK.api) API = LINK.api;
     var PAGE = 'quiz-rooms.html';
     var T = window.QuizTime;
     var token = sessionStorage.getItem('authToken') || '';
@@ -64,7 +64,7 @@
     function testCard(x) {
         var s = x.schedule, st = T.state(s), finished = ['submitted', 'expired'].includes(s.state);
         var label = s.score != null ? 'Review result' : finished ? 'View submission' : s.state === 'running' ? 'Resume test' : 'View test';
-        var url = 'quiz-test.html?id=' + s.id + (q.get('api') ? '&amp;api=' + encodeURIComponent(API) : '');
+        var url = 'quiz-test.html?id=' + s.id + (LINK.api ? '&amp;api=' + encodeURIComponent(API) : '');
         var note = s.score != null ? 'Score ' + s.score + ' / ' + s.total : finished ? 'Submitted · awaiting results' :
             s.state === 'running' ? 'In progress · due ' + T.clock(s.deadline, s.opens_at) : 'One attempt · no hints';
         return '<article class="qr-card s-' + st + '"><div class="qr-top"><span class="pill s-' + st + '">Test · ' +
@@ -77,8 +77,8 @@
     function card(x) {
         if (x.kind === 'test') return testCard(x);
         var sch = x.schedule, st = T.state(sch), t = T.now();
-        var kind = KIND[x.kind] || {};
-        var room = esc(x.page) + '?room=' + encodeURIComponent(x.id) + (q.get('api') ? '&amp;api=' + encodeURIComponent(API) : '');
+        var kind = KIND[x.kind === 'playground' && x.terminal === false ? 'onpage' : x.kind] || {};   // an older server sends no "terminal": then there is one
+        var room = esc(x.page) + '?room=' + encodeURIComponent(x.id) + (LINK.api ? '&amp;api=' + encodeURIComponent(API) : '');
         var times = [];
         if (st !== 'none') {
             times.push('<li><span class="k">opens</span>' + esc(T.when(sch.opens_at)) + '</li>');
@@ -96,7 +96,7 @@
         // your attempts (one per opening of the room), each with a review, like Moodle's "summary of your previous attempts"
         var atts = (x.attempts || []).slice().reverse();
         var review = function (a) {
-            return 'quiz-review.html?room=' + encodeURIComponent(x.id) + '&amp;session=' + encodeURIComponent(a.session) + (q.get('api') ? '&amp;api=' + encodeURIComponent(API) : '');
+            return 'quiz-review.html?room=' + encodeURIComponent(x.id) + '&amp;session=' + encodeURIComponent(a.session) + (LINK.api ? '&amp;api=' + encodeURIComponent(API) : '');
         };
         var attHtml = atts.length ? '<div class="qr-att"><p class="label">Your attempts</p><ul>' + atts.map(function (a) {
             return '<li><span><b>Attempt ' + esc(a.n) + '</b> · opened ' + esc(T.when(a.opens_at)) + ' · ' + (a.state === 'finished' ? 'finished' : 'in progress') +
@@ -119,7 +119,8 @@
     // what a room of each kind is made of: a quest has levels and stars, an escape room locks, a playground missions
     var KIND = {
         escape: { of: ' locks · in pairs or alone', done: ' locks opened', page: 'How it works' },
-        playground: { of: ' missions · your own terminal, no sudo', done: ' missions done', page: 'Practise in the browser (no XP)' }
+        playground: { of: ' missions · your own terminal, no sudo', done: ' missions done', page: 'Practise in the browser (no XP)' },
+        onpage: { of: ' missions · on the page, no terminal', done: ' missions done', page: 'Practise (no XP)' }
     };
 
     // open rooms first, then the half-XP ones, then the next to open; closed ones last

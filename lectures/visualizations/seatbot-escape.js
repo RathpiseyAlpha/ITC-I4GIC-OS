@@ -10,11 +10,12 @@
   const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const md = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
   const QS = new URLSearchParams(location.search), ROOM = QS.get('room') || '';
+  const LINK = window.LinkOverride || { api: '', gw: '' };   // ?api= and ?gw= count only between local addresses
   let API = ((typeof CONFIG !== 'undefined' && CONFIG.server && CONFIG.server.url) || '').replace(/\/+$/, '');
-  if (QS.get('api')) API = QS.get('api').replace(/\/+$/, '');
-  const GW = QS.get('gw') || '';
+  if (LINK.api) API = LINK.api;
+  const GW = LINK.gw;
   let token = sessionStorage.getItem('authToken') || '';
-  const SELF = 'lectures/visualizations/seatbot-escape.html?room=' + encodeURIComponent(ROOM) + (QS.get('api') ? '&api=' + encodeURIComponent(QS.get('api')) : '');
+  const SELF = 'lectures/visualizations/seatbot-escape.html?room=' + encodeURIComponent(ROOM) + (LINK.api ? '&api=' + encodeURIComponent(LINK.api) : '');
   const T = window.QuizTime;
   function toPortal() { location.replace('../../index.html?next=' + encodeURIComponent(SELF)); }
   function api(path, body) {

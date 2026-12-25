@@ -188,6 +188,7 @@
 
 <script src="../../app/js/env.js"></script>
 <script src="../../app/js/config.js"></script>
+<script src="../../app/js/link-override.js?v=1"></script>
 <script src="../../app/quiz/quiz-time.js"></script>
 <script src="quest-engine.js"></script>
 <script src="quest-levels.js?v=2"></script>
@@ -206,9 +207,10 @@ const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
    instructor from the quiz board. Their puzzle with their own values and the answer they sent, placed as they left it;
    the instructor can step through it or try a fix here. Nothing is sent and the student sees nothing. */
 const QS=new URLSearchParams(location.search), ROOM=QS.get('room')||'', VIEW=ROOM?(QS.get('view')||''):'';
+const LINK=window.LinkOverride||{api:'',gw:''};   // ?api= and ?gw= count only between local addresses
 let API=((typeof CONFIG!=='undefined'&&CONFIG.server&&CONFIG.server.url)||'').replace(/\/+$/,'');
-if(QS.get('api')) API=QS.get('api').replace(/\/+$/,'');
-const GW=QS.get('gw')||'';
+if(LINK.api) API=LINK.api;
+const GW=LINK.gw;
 let token=sessionStorage.getItem('authToken')||'';
 const SELF='lectures/visualizations/semaphore-quest.html'+(VIEW?location.search:'?room='+encodeURIComponent(ROOM));
 function toPortal(){ location.replace('../../index.html?next='+encodeURIComponent(SELF)); }
@@ -723,7 +725,7 @@ $('lkBack').onclick=()=>{ goFull(); if(srv.wsOpen) try{ srv.ws.send(JSON.stringi
 document.addEventListener('fullscreenchange',()=>{ if(ROOM&&srv.entered&&!document.fullscreenElement) sendEv({k:'fs_exit'}); });
 
 /* ---------------- start ---------------- */
-$('bRoom').onclick=()=>{ if(VIEW){ window.close(); location.href='../../quiz-board.html'+(QS.get('api')?'?api='+enc(QS.get('api')):''); return; } if(!ROOM){ location.href='?room=semaphores'; return; } if(srv.entered) leaveRoom(); else if(srv.home&&!srv.home.closed_why){ openStage(cur.si>0?cur.si:1); enterRoom(); } else openStage(1); };
+$('bRoom').onclick=()=>{ if(VIEW){ window.close(); location.href='../../quiz-board.html'+(LINK.api?'?api='+enc(LINK.api):''); return; } if(!ROOM){ location.href='?room=semaphores'; return; } if(srv.entered) leaveRoom(); else if(srv.home&&!srv.home.closed_why){ openStage(cur.si>0?cur.si:1); enterRoom(); } else openStage(1); };
 document.addEventListener('click',e=>{ if(e.target.id==='bAnon'){ anonOK=true; openStage(cur.si); } else if(e.target.closest('#bEnter')) enterRoom(); });
 (function(){ const r=document.documentElement, b=document.createElement('button'); b.className='themeBtn'; document.body.appendChild(b);
   const lab=()=>b.textContent=r.getAttribute('data-theme')==='light'?'☾ Dark':'☀ Light'; lab();
@@ -732,7 +734,7 @@ window.addEventListener('textmodechange',()=>renderSide());
 document.addEventListener('keydown',e=>{ if(!rp) return; if(e.key==='ArrowRight'){ stepRp(1); } else if(e.key==='ArrowLeft'){ stepRp(-1); } else if(e.key===' '){ e.preventDefault(); togglePlay(); } });
 if(VIEW){
   document.documentElement.classList.add('room','viewing');
-  const back=document.querySelector('header a.back'); back.href='../../quiz-board.html'+(QS.get('api')?'?api='+enc(QS.get('api')):''); back.innerHTML='&larr; Quiz board';
+  const back=document.querySelector('header a.back'); back.href='../../quiz-board.html'+(LINK.api?'?api='+enc(LINK.api):''); back.innerHTML='&larr; Quiz board';
   $('subLine').innerHTML='Topic 7 · <b>a student’s screen, read-only</b>: their puzzle and the answer they sent. Nothing you do here is sent.';
   if(!token) toPortal();
   else loadView(null,null,QS.get('at'),QS.get('puzzle')||'');

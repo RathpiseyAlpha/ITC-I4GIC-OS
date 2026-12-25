@@ -341,6 +341,8 @@ class Api(unittest.TestCase):
         me = next(x for x in board["students"] if x["user"] == "one")
         self.assertTrue(me["connected"] and me["missions"]["kernel"]["done"])
         self.assertEqual([s["students"] for s in board["sessions"] if s["current"]], [1])
+        shown = self.get("/api/admin/practice/playground/board?topic=permissions", "teacher")["students"]     # the projector: the round that counted
+        self.assertEqual(shown, [{"name": "ONE", "done": [m["id"] for m in MOD.MISSIONS]}])
 
     def test_reset_keeps_the_progress(self):
         self.do("enter", "two")

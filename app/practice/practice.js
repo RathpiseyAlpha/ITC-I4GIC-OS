@@ -6,7 +6,8 @@
 
     var API = ((typeof CONFIG !== 'undefined' && CONFIG.server && CONFIG.server.url) || '').replace(/\/+$/, '');
     var q = new URLSearchParams(location.search);
-    if (q.get('api')) API = q.get('api').replace(/\/+$/, '');   // testing against a local API
+    var LINK = window.LinkOverride || { api: '', gw: '' };   // ?api= and ?gw= count only between local addresses
+    if (LINK.api) API = LINK.api;
     var PAGE = 'practice.html';
     var AS = q.get('as') || '';   // the instructor's "view as student": read-only
     function asQ(sep) { return AS ? sep + 'user=' + encodeURIComponent(AS) : ''; }
@@ -684,7 +685,7 @@
         qNotice('connecting to the practice room…');
         api('/api/practice/quiz/ticket', { method: 'POST', body: { id: qv.meta.id } }).then(function (t) {
             if (session !== qSession || !qOn) { qConnecting = false; return; }
-            var mine = qWs = new WebSocket(q.get('gw') || t.url);
+            var mine = qWs = new WebSocket(LINK.gw || t.url);
             setTimeout(function () { if (qWs === mine && !qWsOpen) qLost(); }, 15000);
             mine.onopen = function () { mine.send(JSON.stringify({ t: 'auth', ticket: t.ticket, cols: 80, rows: 24 })); };
             mine.onmessage = function (m) {
@@ -1040,7 +1041,7 @@
         if (!offlineAt) { $('s-conn').textContent = 'connecting…'; $('s-conn').className = 'conn'; }
         connecting = true;
         api('/api/practice/ticket', { method: 'POST', body: { id: cur.meta.id } }).then(function (t) {
-            var url = q.get('gw') || t.url;
+            var url = LINK.gw || t.url;
             var mine = ws = new WebSocket(url);
             ws.binaryType = 'arraybuffer';
             setTimeout(function () { if (ws === mine && !wsOpen && !mine._queued) lost(); }, 15000);

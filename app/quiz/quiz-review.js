@@ -8,7 +8,8 @@
     'use strict';
     var API = ((typeof CONFIG !== 'undefined' && CONFIG.server && CONFIG.server.url) || '').replace(/\/+$/, '');
     var q = new URLSearchParams(location.search);
-    if (q.get('api')) API = q.get('api').replace(/\/+$/, '');
+    var LINK = window.LinkOverride || { api: '', gw: '' };   // ?api= and ?gw= count only between local addresses
+    if (LINK.api) API = LINK.api;
     var T = window.QuizTime, E = window.QuestEngine, QL = window.QuestLevels;
     var ROOM = q.get('room') || '', STUDENT = q.get('student') || '', PUZZLE = q.get('puzzle') || '', SESSION = q.get('session') || '';
     var TEACHER = !!(STUDENT || PUZZLE);
@@ -23,7 +24,7 @@
             return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
         });
     }
-    function apiq() { return q.get('api') ? '&api=' + encodeURIComponent(API) : ''; }
+    function apiq() { return LINK.api ? '&api=' + encodeURIComponent(API) : ''; }
     function api(path) {
         var h = {};
         if (token) h.Authorization = 'Bearer ' + token;
@@ -40,7 +41,7 @@
         var p = new URLSearchParams();
         p.set('room', ROOM);
         Object.keys(o).forEach(function (k) { if (o[k] !== '' && o[k] != null) p.set(k, o[k]); });
-        if (q.get('api')) p.set('api', API);
+        if (LINK.api) p.set('api', API);
         return 'quiz-review.html?' + p.toString();
     }
     function stars(n, max) { return '<span class="rv-stars">' + '★'.repeat(n || 0) + '<span class="off">' + '★'.repeat(Math.max(0, (max || 3) - (n || 0))) + '</span></span>'; }
@@ -292,7 +293,7 @@
     function load() {
         if (!ROOM) { screen('<p class="err">No quiz room given.</p><p><a class="btn btn-tool" href="quiz-rooms.html">quiz rooms ▶</a></p>'); return; }
         if (!token) { toPortal(); return; }
-        $('back').href = (TEACHER ? 'quiz-board.html' : 'quiz-rooms.html') + (q.get('api') ? '?api=' + encodeURIComponent(API) : '');
+        $('back').href = (TEACHER ? 'quiz-board.html' : 'quiz-rooms.html') + (LINK.api ? '?api=' + encodeURIComponent(API) : '');
         $('back').textContent = TEACHER ? '← quiz board' : '← quiz rooms';
         var path = PUZZLE ? '/api/admin/practice/quests/responses?topic=' + encodeURIComponent(ROOM) + '&puzzle=' + encodeURIComponent(PUZZLE)
             : STUDENT ? '/api/admin/practice/quests/review?topic=' + encodeURIComponent(ROOM) + '&student=' + encodeURIComponent(STUDENT)

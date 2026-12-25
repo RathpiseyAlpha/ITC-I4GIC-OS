@@ -3,8 +3,8 @@
     'use strict';
 
     var API = ((typeof CONFIG !== 'undefined' && CONFIG.server && CONFIG.server.url) || '').replace(/\/+$/, '');
-    var q = new URLSearchParams(location.search);
-    if (q.get('api')) API = q.get('api').replace(/\/+$/, '');
+    var LINK = window.LinkOverride || { api: '', gw: '' };   // ?api= and ?gw= count only between local addresses
+    if (LINK.api) API = LINK.api;
     var PAGE = 'exam-board.html';
     var token = sessionStorage.getItem('authToken') || '';
     var board = null, filter = 'all', timer = null, rep = null;

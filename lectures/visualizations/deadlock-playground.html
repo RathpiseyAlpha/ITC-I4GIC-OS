@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>try{var t=localStorage.getItem('os-theme')||'light';if(t==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deadlock Control Room — graphs, the banker and detection</title>
+<link rel="stylesheet" href="answer-room.css?v=1">
+<link rel="stylesheet" href="os-theme.css">
+</head>
+<body>
+<header class="top">
+  <a class="back" href="index.html">&larr; All visualizations</a>
+  <div><h1>Deadlock Control Room</h1><div class="sub">Graphs, lock order, the banker and detection · nine small missions</div></div>
+  <span class="grow"></span>
+  <a class="btn" href="deadlock-lesson.html">Learn it first: Teaching mode ▶</a>
+  <a class="btn primary" href="../../quiz-rooms.html">Quiz rooms ▶</a>
+</header>
+<main id="page"><p class="wrap muted">Loading…</p></main>
+
+<div id="game">
+  <div class="bar">
+    <span class="title">Deadlock Control Room</span>
+    <span class="pills" id="gPills" role="group" aria-label="Missions"></span>
+    <span class="grow"></span>
+    <span id="gStat" role="status"></span>
+    <span class="muted" id="gRoom"></span>
+    <button class="btn ghost small" id="gLeave" title="Leave full screen and the room (finished missions are kept)">✕ Leave</button>
+  </div>
+  <div id="gMission"></div>
+</div>
+<div class="toast" id="toast" role="status"></div>
+<div id="lockDlg" role="alertdialog" aria-modal="true" aria-labelledby="lkTitle"><div class="lkbox"><h3 id="lkTitle">The room is locked</h3><p id="lkWhy"></p><div class="lkcount" id="lkCount"></div><p class="muted">Wait for the countdown, then go back to full screen. The wait doubles each time today.</p><div class="lkerr" id="lkErr"></div><button class="btn primary" id="lkBack" disabled>⛶ Back to the room</button></div></div>
+
+<script src="../../app/js/env.js"></script>
+<script src="../../app/js/config.js"></script>
+<script src="../../app/js/link-override.js?v=1"></script>
+<script src="../../app/quiz/quiz-time.js"></script>
+<script src="deadlock-samples.js?v=1"></script>
+<script src="deadlock-missions.js?v=1"></script>
+<script src="answer-room.js?v=2"></script>
+<script src="viz-nav.js"></script>
+</body>
+</html>

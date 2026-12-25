@@ -1,9 +1,13 @@
-"""Playground rooms: quiz rooms where one student works through small missions, most of them in a real terminal.
+"""Playground rooms: quiz rooms where one student works through small missions, in a real terminal or on the page.
 
 A playground topic is a file in server/practice/playgrounds/ with TOPIC["kind"] == "playground" and LEVELS = []. It has
 MISSIONS (each kind "terminal", checked by the runner in the student's own folder, or "answer", typed on the page),
 check_answer(mission, v, answer), public(v) and a WORKSPACE (the folder, set up and checked like a practice scenario).
 Its room is scheduled on the quiz board like any quest. The missions may be done in any order.
+
+A room without a terminal (e.g. playgrounds/deadlock.py) has no WORKSPACE and no FOLDER, but values(pick) in the module
+itself, and every mission is an "answer". It makes no folder, opens no shell (its socket is a quiz's: only the
+full-screen lock), and so takes no place in the queue of the practice shells.
 
 Unlike the quests and the escape rooms, these files are public (tracked in git): the room's page also has a practice
 version for everybody, with the same missions in a small Linux in the browser, so there is no secret to keep.
@@ -15,6 +19,8 @@ Progress is kept per student, across sessions, in the room's run record (runs.js
 A finished mission pays its XP once (the usual hint share and no-hint bonus; half in the optional window after closing).
 "play again" makes a new attempt with new values; it earns nothing.
 """
+from functools import lru_cache
+
 import practice as prac
 
 MAX_HINTS = 3
@@ -34,9 +40,20 @@ def topics():
     return {tid: m for tid, m in quests.catalog().items() if is_playground(m)}
 
 
+def terminal(mod):
+    """The room's folder (its WORKSPACE), or None in a room that is played on the page only."""
+    return getattr(mod, "WORKSPACE", None)
+
+
+class _OnPage:
+    """What practice.values needs, for a room without a WORKSPACE."""
+    def __init__(self, mod):
+        self.META, self.values = {"id": "play-" + mod.TOPIC["id"]}, mod.values
+
+
 def workspaces():
-    """{workspace id: scenario-like object} of every playground (practice.exercise looks here last)."""
-    return {m.WORKSPACE.META["id"]: m.WORKSPACE for m in topics().values()}
+    """{workspace id: scenario-like object} of every playground with a terminal (practice.exercise looks here last)."""
+    return {w.META["id"]: w for w in map(terminal, topics().values()) if w}
 
 
 def sid(tid, mission):
@@ -82,7 +99,15 @@ def finished(mod, p):
 
 
 def values(mod, user, p):
-    return prac.values(mod.WORKSPACE, user, int(p["attempt"]))
+    """The student's values for this attempt. Read them, never change them: a room on the page keeps them in memory."""
+    if terminal(mod):
+        return prac.values(terminal(mod), user, int(p["attempt"]))
+    return _page_values(mod, user, int(p["attempt"]))
+
+
+@lru_cache(maxsize=512)
+def _page_values(mod, user, attempt):
+    return prac.values(_OnPage(mod), user, attempt)      # a table with the right shape may take many tries to find
 
 
 def take_hint(p, mid):
@@ -123,7 +148,7 @@ def clear(tid, p, mid, user, now, late, entries, meta):
 def again(mod, p):
     """New values and a new folder, once every mission is done."""
     if not finished(mod, p):
-        raise Refused("Finish every mission first. To start the folder again with the same values, reset it.")
+        raise Refused("Finish every mission first." + (" To start the folder again with the same values, reset it." if terminal(mod) else ""))
     p.setdefault("first", p["m"])   # the round that counted, for the quiz board
     p.update(attempt=int(p["attempt"]) + 1, ready=False, m={})
 
