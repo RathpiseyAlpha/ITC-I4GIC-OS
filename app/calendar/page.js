@@ -1,7 +1,7 @@
 /* The instructor's course calendar (course-calendar.html). The calendar itself (coursecal.js) is shared with the ICT and Cloud Computing
    sites: this file signs in as the other instructor pages do and calls GET and POST /api/admin/calendar. The server checks the admin role.
    The server's address comes only from config.js, never from the link, because the sign-in is sent to it. */
-import { mountCalendar } from './coursecal.js?v=1';
+import { mountCalendar } from './coursecal.js?v=2';
 
 const API = (CONFIG.server.url || '').replace(/\/+$/, '');
 const token = sessionStorage.getItem('authToken') || '';

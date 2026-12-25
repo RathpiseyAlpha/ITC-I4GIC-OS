@@ -675,13 +675,13 @@ export function mountCalendar(root, { api }) {
       h('div', { class: 'ccal-row' }, h('h2', { class: 'ccal-title is-tab' }, 'Set-up'), h('div', { class: 'ccal-group is-end' }, button('Save the draft', saveDraft), button('Fix the plan', fix, 'is-main'))),
       ...steps([
         setupPart('weeks', 'Weeks', '', [draft.note ? h('p', { class: 'ccal-warn' }, draft.note) : null, h('div', { class: 'ccal-three' }, field('Monday of week 1', start, hint),
-          field('Number of weeks', weeks), field('Week without teaching', pause, 'Choose any day of that week, then press Add. The weeks after it move on.', button('Add', () => {
-            if (!pause.value) { say('Choose a day in the week without teaching.', true); return; }
+          field('Number of weeks', weeks), field('Week off (optional)', pause, 'Usually empty. For a week with no class, choose a day in it and press Add.', button('Add', () => {
+            if (!pause.value) { say('No week was added. If every week has classes, leave this empty and go on to Weekly times.'); return; }
             const m = mondayOf(pause.value);
             if (!draft.breaks.includes(m)) draft.breaks = [...draft.breaks, m].sort();
             say('');
             redraw();
-          }, '', { 'aria-label': 'Add this week without teaching' }))),
+          }, '', { 'aria-label': 'Add this week off' }))),
         draft.breaks.length ? h('div', { class: 'ccal-chips' }, h('span', {}, 'No teaching:'), draft.breaks.map((b) => h('span', { class: 'ccal-chip' }, `${nice(b)} to ${nice(addDays(b, 6))}`, button('Remove', () => { draft.breaks = draft.breaks.filter((x) => x !== b); redraw(); }, 'is-quiet', { 'aria-label': `Remove the week of ${nice(b)}` })))) : null]),
         setupPart('times', 'Weekly times', [h('span', { class: 'ccal-long' }, 'One row for each class you teach every week. Groups that sit together share one row. '), button('Add a lecture', add('lecture', 60)), ' ', button('Add a lab', add('lab', 120))],
           draft.tracks.length ? h('table', { class: 'ccal-table is-times' }, h('thead', {}, h('tr', {}, ['Type', 'Groups', 'Day', 'Start', 'Minutes', 'Teacher', ''].map((t) => h('th', { scope: 'col' }, t || h('span', { class: 'ccal-hide' }, 'Remove'))))), times) : null,
