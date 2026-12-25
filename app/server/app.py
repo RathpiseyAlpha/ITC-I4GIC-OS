@@ -34,6 +34,7 @@ from flask_cors import CORS
 
 if str(Path(__file__).resolve().parent) not in sys.path:  # some tests load this file by its path
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+import course_calendar  # noqa: E402
 import portfolio  # noqa: E402
 
 warnings.filterwarnings("ignore", category=DeprecationWarning, module="crypt")
@@ -6493,6 +6494,7 @@ def route_admin_practice_cast():
 # ── Portfolio hosting (portfolio.py; the root helper is in server/hosting/) ──
 
 portfolio.register(app, auth_required, admin_required, STUDENTS, _USER_TO_SID)
+course_calendar.register(app, admin_required)
 
 
 def main():

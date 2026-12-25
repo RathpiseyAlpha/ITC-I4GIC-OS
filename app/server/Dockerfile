@@ -13,7 +13,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY app.py portfolio.py ./
+COPY app.py portfolio.py course_calendar.py coursecal.py calendar-topics.json ./
 
 EXPOSE 5000
 

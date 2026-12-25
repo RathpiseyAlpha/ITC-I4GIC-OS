@@ -1,0 +1,22 @@
+/* This site's colours for the shared course calendar (coursecal.css). They follow the dark and light theme of exam.css. */
+.ccal {
+  --ccal-bg: var(--terminal-bg); --ccal-soft: var(--raised); --ccal-ink: var(--white); --ccal-dim: var(--gray); --ccal-rule: var(--border);
+  --ccal-edge: var(--gray); --ccal-main: var(--green); --ccal-on-main: var(--on-green); --ccal-ok: var(--green-dim);
+  --ccal-late: var(--yellow); --ccal-late-soft: var(--wash-yellow); --ccal-bad: var(--red); --ccal-bad-soft: var(--wash-red);
+  --ccal-ask: var(--cyan); --ccal-ask-soft: var(--wash-cyan); --ccal-r: var(--r-control);
+}
+/* The page is exactly as high as the window, so the calendar never scrolls (exam.css lets the other boards grow). */
+.board.cal-board { box-sizing: border-box; height: 100vh; height: 100dvh; padding: 10px; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.cal-board > .win { min-width: 0; min-height: 0; }
+.cal-board > .win > .win-body { flex: 1; min-height: 0; padding: 4px 14px 10px; }
+.cal-board #calendar { height: 100%; }
+.cal-board h1.win-title { margin: 0; font-size: 15px; font-weight: 600; color: var(--white); }
+.cal-board .win-bar .btn { min-height: 0; padding-block: 3px; }
+@media (max-width: 700px) {
+  .board.cal-board { padding: 4px; }
+  .cal-board > .win > .win-body { padding: 2px 8px 6px; }
+}
+@media (max-height: 480px) {
+  .board.cal-board { padding: 3px; }
+  .cal-board > .win > .win-bar { height: 32px; }
+}

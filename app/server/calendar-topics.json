@@ -1,0 +1,181 @@
+{
+ "note": "The topics come from the course specification. The labs on this site have other titles, so check the lab list. Add your weekly times: they are in no course file.",
+ "weeks": 16,
+ "tracks": [],
+ "topics": [
+  {
+   "kind": "lecture",
+   "week": 1,
+   "title": "Topic 1: Introduction to operating systems",
+   "type": "content"
+  },
+  {
+   "kind": "lab",
+   "week": 1,
+   "title": "Lab 1: Navigation in Linux",
+   "type": "content"
+  },
+  {
+   "kind": "lecture",
+   "week": 2,
+   "title": "Topic 2: Operating system structure",
+   "type": "content"
+  },
+  {
+   "kind": "lab",
+   "week": 2,
+   "title": "Lab 2: File and directory management",
+   "type": "content"
+  },
+  {
+   "kind": "lecture",
+   "week": 3,
+   "title": "Topic 3: Process",
+   "type": "content"
+  },
+  {
+   "kind": "lab",
+   "week": 3,
+   "title": "Lab 3: I/O redirection and pipelines",
+   "type": "content"
+  },
+  {
+   "kind": "lecture",
+   "week": 4,
+   "title": "Topic 4: Threads and multicore programming",
+   "type": "content"
+  },
+  {
+   "kind": "lab",
+   "week": 4,
+   "title": "Lab 4: User and group ownership and permission",
+   "type": "content"
+  },
+  {
+   "kind": "lecture",
+   "week": 5,
+   "title": "Topic 5: CPU scheduling algorithms",
+   "type": "content"
+  },
+  {
+   "kind": "lab",
+   "week": 5,
+   "title": "Lab 5: Process management in Linux",
+   "type": "content"
+  },
+  {
+   "kind": "lecture",
+   "week": 6,
+   "title": "Topic 6: Critical section and synchronization",
+   "type": "content"
+  },
+  {
+   "kind": "lab",
+   "week": 6,
+   "title": "Lab 6: Basic and advanced scripting (part 1)",
+   "type": "content"
+  },
+  {
+   "kind": "lecture",
+   "week": 7,
+   "title": "Review for the midterm: Topics 1 to 5",
+   "type": "spare"
+  },
+  {
+   "kind": "lab",
+   "week": 7,
+   "title": "Lab 6: Basic and advanced scripting (part 2)",
+   "type": "content"
+  },
+  {
+   "kind": "lecture",
+   "week": 8,
+   "title": "Midterm examination",
+   "type": "fixed"
+  },
+  {
+   "kind": "lecture",
+   "week": 9,
+   "title": "Topic 7: Synchronization I",
+   "type": "content"
+  },
+  {
+   "kind": "lab",
+   "week": 9,
+   "title": "Lab 7: Basic and advanced scripting (part 3)",
+   "type": "content"
+  },
+  {
+   "kind": "lecture",
+   "week": 10,
+   "title": "Topic 8: Synchronization II",
+   "type": "content"
+  },
+  {
+   "kind": "lab",
+   "week": 10,
+   "title": "Lab 7: Automate and schedule tasks with cron",
+   "type": "content"
+  },
+  {
+   "kind": "lecture",
+   "week": 11,
+   "title": "Topic 9: Deadlock",
+   "type": "content"
+  },
+  {
+   "kind": "lab",
+   "week": 11,
+   "title": "Lab 7: Automate and schedule tasks with cron (continued)",
+   "type": "content"
+  },
+  {
+   "kind": "lecture",
+   "week": 12,
+   "title": "Topic 10: Memory management",
+   "type": "content"
+  },
+  {
+   "kind": "lab",
+   "week": 12,
+   "title": "Programming project work",
+   "type": "content"
+  },
+  {
+   "kind": "lecture",
+   "week": 13,
+   "title": "Topic 11: Virtual memory",
+   "type": "content"
+  },
+  {
+   "kind": "lab",
+   "week": 13,
+   "title": "Programming project work (continued)",
+   "type": "content"
+  },
+  {
+   "kind": "lecture",
+   "week": 14,
+   "title": "Review: Topics 6 to 11",
+   "type": "spare"
+  },
+  {
+   "kind": "lab",
+   "week": 14,
+   "title": "Programming project testing",
+   "type": "content"
+  },
+  {
+   "kind": "lecture",
+   "week": 15,
+   "title": "Final exam preparation",
+   "type": "spare"
+  },
+  {
+   "kind": "lecture",
+   "week": 16,
+   "title": "Final examination and project submission",
+   "type": "fixed"
+  }
+ ]
+}

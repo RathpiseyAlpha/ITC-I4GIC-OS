@@ -35,6 +35,7 @@ These files are read from `app/server/` and are not in git:
 | `roster.json` | Student IDs, names and Linux accounts. Copy `roster.example.json` and fill it in. Without it, logins work but no student sees grades. Restart the service after editing. `ITC_OS_ROSTER` can point to another path |
 | `sessions.json`, `deadlines.json` | Written by the server at run time |
 | `portfolios.json` | Portfolio hosting requests and decisions, written by `portfolio.py` (see `server/hosting/README.md`). Back it up with the roster |
+| `course-calendar.db` | The instructor's course calendar (planned, taught and cancelled sessions), written by `course_calendar.py`. Back it up with the roster. `ITC_CALENDAR_DB` can point to another path |
 
 `ITC_OS_ADMINS` is a comma-separated list of Linux accounts that see the admin tabs (default `rathpisey`). The service must be able to read `/etc/shadow` (systemd `SupplementaryGroups=shadow`) and each student's home directory.
 
@@ -48,6 +49,7 @@ These files are read from `app/server/` and are not in git:
 | `GET /api/health` | Server health check |
 | `GET`, `POST /api/my/portfolio` | A student's own portfolio hosting: see, ask, change, withdraw |
 | `GET`, `POST /api/admin/portfolios` | The instructor's table: approve, refuse, pause, resume, remove |
+| `GET /api/admin/calendar`, `POST /api/admin/calendar/<action>` | The instructor's course calendar (`course-calendar.html`). `coursecal.py`, `app/calendar/coursecal.js` and `.css` are copies shared with the ICT and Cloud Computing sites: change the master and run its `sync.py`. The page never scrolls: check it with the master's `tools/check_fit.py os`. Check with `python3 tools/test_course_calendar.py` (Linux or WSL) |
 
 ### Example: `/api/users`
 

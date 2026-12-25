@@ -52,7 +52,7 @@
         var on = !!authToken, admin = on && authRole === 'admin';
         [['exam-nav', f.examRoom && on && !admin], ['practice-nav', f.practice && on && !admin], ['quiz-nav', f.practice && on && !admin],
          ['exam-board-nav', f.examRoom && admin], ['practice-board-nav', f.practice && admin], ['quiz-board-nav', f.practice && admin],
-         ['profile-nav', on]].forEach(function (x) {
+         ['calendar-nav', admin], ['profile-nav', on]].forEach(function (x) {
             var el = document.getElementById(x[0]);
             if (el) el.style.display = x[1] ? '' : 'none';
         });
@@ -408,7 +408,7 @@
     function loginReturnPage() {
         var next = new URLSearchParams(location.search).get('next') || '';
         if (/^lectures\/visualizations\/[a-z-]+-(quest|escape|playground)\.html\?room=[a-z0-9-]+$/.test(next)) return next;   // a quiz room's page
-        return /^(exam|practice|exam-board|practice-board|quiz-rooms|quiz-board|quiz-test)\.html(\?[^#]*)?$/.test(next) ? next : '';
+        return /^(exam|practice|exam-board|practice-board|quiz-rooms|quiz-board|quiz-test|course-calendar)\.html(\?[^#]*)?$/.test(next) ? next : '';
     }
 
     function finishLogin(name, authenticated) {

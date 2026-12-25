@@ -20,6 +20,7 @@ app/server/exam-releases.json
 app/server/exam-releases.tmp
 app/server/portfolios.json
 app/server/portfolios.tmp
+app/server/course-calendar.db*
 # Moodle question-bank generators (they contain the questions and answers)
 tools/*.ps1
 # Instructor roadmap (mentions final exam content)
