@@ -5924,8 +5924,8 @@ def route_admin_practice_escape_board():
 # screen, a terminal in the student's own account), asks for hints and has its missions checked here: typed answers by
 # the topic's check_answer, the others by the runner in ~/practice/<workspace id>.
 
-def _playground_target():
-    """(common, prac, qs, pg, user, mod, err)."""
+def _playground_target(student=True):
+    """(common, prac, qs, pg, user, mod, err). student=False: a route of the instructor, who is not on the roster."""
     none = (None,) * 6
     common, prac, qs = _quest_mods()
     pg = None
@@ -5937,7 +5937,7 @@ def _playground_target():
             print("[practice] playground rooms not loaded:", exc, flush=True)
     if not pg:
         return none + ((jsonify({"error": "Playground rooms are not installed on this server."}), 503),)
-    user, err = _practice_target()
+    user, err = _practice_target() if student else (None, None)
     if err:
         return none + ((jsonify({"error": err[0]}), err[1]),)
     src = request.args if request.method == "GET" else _practice_body()
@@ -5975,6 +5975,39 @@ def _playground_folder(prac, qs, pg, mod, user, attempt):
     if not e:
         _playground_save(prac, qs, mod.TOPIC["id"], user, lambda room: pg.state(room).update(ready=True) if int(pg.state(room)["attempt"]) == int(attempt) else None)
     return e or ""
+
+
+def _playground_board_rows(prac, qs, pg, mod, session):
+    """One row per student of this session, by name: {"name", "done": [the missions done]} and nothing else, because the
+    board is projected. A student belongs to it by entering during the session, or by a check or a hint during it (the
+    page may have stayed open since the session before). Two students with one name also get the end of their ID."""
+    rows = []
+    for sid, info in STUDENTS.items():
+        room = prac.runs(info["user"]).get(qs.room_sid(mod.TOPIC["id"])) or {}
+        play = room.get("play") or {}
+        if not (any(abs(float(x) - session["id"]) < 0.5 for x in play.get("sessions", [])) or _quest_live(session, float(room.get("at_ts") or 0))):
+            continue
+        got = pg.board(play)
+        rows.append((info["name"], sid, [m["id"] for m in mod.MISSIONS if (got.get(m["id"]) or {}).get("done")]))
+    names = [n for n, _sid, _done in rows]
+    out = [{"name": n if names.count(n) == 1 else "%s (%s)" % (n, sid[-3:]), "done": done} for n, sid, done in rows]
+    return sorted(out, key=lambda r: r["name"].casefold())
+
+
+@app.route("/api/admin/practice/playground/board")
+@admin_required
+def route_admin_practice_playground_board():
+    """The mission board (mission-board.html, for the projector): the students of the room's current session, or of the
+    latest one, and the missions each has done. Hints and wrong checks stay on the quiz board."""
+    common, prac, qs, pg, _user, mod, err = _playground_target(student=False)
+    if err:
+        return err
+    now, tid = time.time(), mod.TOPIC["id"]
+    sessions = _quest_sessions_view(prac, qs, tid, now, future=True)
+    session = _quest_default_session(sessions)
+    return jsonify({"topic": {k: mod.TOPIC[k] for k in ("id", "title")}, "now": now, "schedule": _quest_schedule_view(qs.room_state(tid, now)),
+                    "session": session["name"] if session else "", "missions": [{k: m[k] for k in ("id", "n", "title")} for m in mod.MISSIONS],
+                    "students": _playground_board_rows(prac, qs, pg, mod, session) if session else []})
 
 
 @app.route("/api/practice/playground")

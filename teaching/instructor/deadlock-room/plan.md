@@ -29,6 +29,7 @@ These times are estimates: check them with the first group. The room can also be
 ## Before you open it
 
 - On the **quiz board** (`quiz-board.html`), find *Deadlock Control Room*. Set its time in **Settings**, or press *Open now*. Times are Phnom Penh time. For homework, set a window of a few days and, if you like, a late window with half XP.
+- For the projector, press *Mission board ↗* in the same section: every student's name and the missions they have done, without hints or wrong checks. Start a new session for each group, so that the board shows only that group. Missions a student finished in an earlier session stay ticked. Finish the debrief before you schedule the next session: the board changes to it at once.
 - The practice room must be open (no exam running). The room opens no shell, so `max_sessions` does not limit it.
 - Tell students to bring paper. From mission 5 on, nobody should do it in their head.
 - Try it once with a test account, and look at your own row on the board.

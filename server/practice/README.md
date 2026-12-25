@@ -400,6 +400,10 @@ has a real terminal; the Deadlock Control Room below is played on the page.
 - **Routes:** `GET /api/practice/playground?topic=`, `POST /api/practice/playground/{enter,leave,ticket,hint,check,reset,again}`.
 - **Page:** `lectures/visualizations/permission-playground.html?room=permissions`. The quiz board shows a table of students
   and missions.
+- **Mission board:** `mission-board.html?room=<topic>`, for the projector and for every room of this kind (button *Mission board*
+  on the quiz board). One row per student of the current session, by name, and the missions each has done. Its route,
+  `GET /api/admin/practice/playground/board?topic=`, sends no hint, wrong check, student ID or account name (two students with one
+  name get the last three characters of their ID). The class fits one window; a class too large to read turns pages.
 - **Tests:** `python3 server/practice/test_playground.py` (rules, API, and the runner's folder and checks as a plain user)
   and `node tools/test_permissions.cjs` (the browser's Linux against the real one, and page against server).
 - **Deploy:** pull, `examctl install` (it copies `playground.py` and `playgrounds/`), then restart the API and the runner.

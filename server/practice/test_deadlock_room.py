@@ -469,5 +469,60 @@ class TestAPI(unittest.TestCase):
         self.assertEqual(s["current"], "quest-deadlock-ask")
 
 
+    def board(self, user="teacher", code=200, topic="deadlock"):
+        r = self.web.get("/api/admin/practice/playground/board?topic=" + topic, headers=self.head.get(user, {}))
+        self.assertEqual(r.status_code, code, r.data)
+        return r.get_json()
+
+    def test_mission_board(self):
+        """The projected board: names and finished missions of this session, never a hint, a wrong check or an account."""
+        self.assertEqual(self.board()["students"], [])
+        v = self.api("two", "enter")
+        self.live("two")
+        self.api("two", "hint", mission="read")
+        self.api("two", "check", mission="ask", answer=["free"] * 3)
+        b = self.board()
+        self.assertEqual(b["students"], [{"name": "TWO", "done": []}])          # a hint and a wrong check do not show
+        self.assertEqual(set(b), {"topic", "now", "schedule", "session", "missions", "students"})
+        self.assertEqual((set(b["topic"]), set(b["missions"][0]), len(b["missions"])), ({"id", "title"}, {"id", "n", "title"}, 9))
+        self.assertFalse({"set_by", "set_at"} & set(b["schedule"]))
+        self.api("two", "check", mission="cycle", answer=solve(v["values"])["cycle"])
+        self.api("one", "enter")
+        self.assertEqual(self.board()["students"], [{"name": "ONE", "done": []}, {"name": "TWO", "done": ["cycle"]}])     # by name, not by score
+        for user in ("one", "nobody"):
+            self.board(user, 403)
+        for topic in ("nothing", ""):
+            self.board(code=404, topic=topic)
+        self.assertEqual(self.board(topic="permissions")["students"], [])       # another room has its own board
+
+    def test_mission_board_sessions(self):
+        """A board belongs to one session: the next group starts with an empty one, and a finished mission comes along."""
+        v = self.api("one", "enter")
+        self.live("one")
+        self.api("one", "check", mission="cycle", answer=solve(v["values"])["cycle"])
+        self.schedule(now="close", session=None)
+        self.assertEqual([s["name"] for s in self.board()["students"]], ["ONE"])            # still there after the end
+        first = self.app._quest_current_id(prac, self.app._quest_mods()[2], "deadlock", time.time())
+        time.sleep(1.1)                                                         # a session is named by its opening second
+        self.schedule(now="open", minutes=60)
+        self.assertEqual(self.board()["students"], [])
+        # the page stayed open since the session before: no "enter", but a hint
+        self.live("one")
+        self.api("one", "hint", mission="read")
+        self.assertEqual(self.board()["students"], [{"name": "ONE", "done": ["cycle"]}])
+        self.api("two", "enter")
+        self.schedule(now="open", minutes=60, session=first)                    # the first session goes on
+        self.assertEqual([s["name"] for s in self.board()["students"]], ["ONE"])
+
+    def test_mission_board_same_name(self):
+        same = {"e20260017": {"name": "SOK Dara", "user": "one"}, "e20260142": {"name": "SOK Dara", "user": "two"}}
+        self.api("one", "enter")
+        with patch.dict(self.app.STUDENTS, same, clear=True):
+            self.assertEqual([s["name"] for s in self.board()["students"]], ["SOK Dara"])
+        self.api("two", "enter")
+        with patch.dict(self.app.STUDENTS, same, clear=True):
+            self.assertEqual([s["name"] for s in self.board()["students"]], ["SOK Dara (017)", "SOK Dara (142)"])
+
+
 if __name__ == "__main__":
     unittest.main()
